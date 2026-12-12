@@ -1,6 +1,6 @@
 # PC-ALE 2.0 Terminal Appliance: build plan
 
-Draft 3, 2026-12-12. For Alex. Not sent to any agent.
+Draft 4, 2026-12-12. For Alex. Not sent to any agent.
 
 Labels: **read** = I read it in a file at the commit named below. **Inference** = my reasoning, not checked. **Unchecked** = needs a look before anyone builds on it.
 
@@ -90,9 +90,26 @@ Taken from the core's command list (read: core-api.json). Everything not listed 
 | Audio | `captures_list`, `capture_audio`, `voice_audio` |
 | Station | `status`, `station_health`, `station_log`, `identity_get`, `settings_list`, `setup_status`, `setup_station` |
 | Guide | `guide_get`, `guide_list`, `guide_page_get`, `guide_help`, `guide_start` |
+| Ask (#167) | `help_ask {question, screen, thread?, choice?}`, same contract as the core's (section 6a) |
 | AMD | **new**: `amd_send {to, text}` through a y dialog. ale-link already carries AMD in a call (read: `src/ale_link.h:6`); no core command sends one alone today (Inference from the command list) |
 
 Keeping the same names and reply fields means gale-web's `core/` client code and its stub tests carry over with only deletions (Inference).
+
+## 6a. Ask: the #167 help agent (Alex, 2026-12-12)
+
+greybeard-ale #167 gives the operator an Ask page in GUIDE: a question goes to a help agent and comes back as cited lines. PC-ALE 2.0 carries it.
+
+What exists today (read, phoenix_nest_mars d21223e):
+- The core's `help_ask {question, screen, thread?, choice?}` builds a question from what the operator typed, what the screen showed and a read-only set of station facts, and posts it to a local help runner: `help-runner` `127.0.0.1:7381`, POST `/ask`, `help-timeout-s` 330 (core `docs/api.md:202-236`, `src/help_ask.h`).
+- It scrubs what it gathers: frequencies and letter-digit words (calls, serials, channel ids) become `[x]` (`help_ask.h`, `scrub`).
+- The runner and its rules live in greybeard-guide-agent (private, not read here). The design approved on 2026-12-11 runs `claude -p` read-only on the station host, saves every Q&A in `jobs/<id>/`, kept on the station (mars-helpdesk notes, not checked here).
+- The core has a GUIDE-ASK page merged on feat/appliance-core (d21223e, "the GUIDE-ASK page for Ask (#167)").
+
+For PC-ALE:
+- The ALE host answers `help_ask` with the same request and reply fields, so the gale-web Ask screen carries over unchanged (Inference).
+- The facts change. The core sends services, emcon, radios, receivers and errors. PC-ALE has no services, so it sends instead: the ALE state (Idle, Scanning, Incoming, Linked), 2G or 3G, scanning or held, EMCON, radios, receivers and errors. Same scrub rule.
+- The runner reads the PC-ALE repo and the pinned greybeard-ale, not phoenix_nest_mars. Which repos it reads is set on the runner's command line (`--add-dir`, per mars-helpdesk notes); a PC-ALE runner profile is a greybeard-guide-agent issue, not PC-ALE code.
+- Ask never keys and never changes the station; a suggestion it drafts waits for you (same rule as #167).
 
 ## 7. The screen
 
@@ -136,6 +153,7 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 | P2 | Read side: scanner, heard, words, channels, health, guide from the station file and the radio programs | gale-web's stub tests for those commands pass against the real host on the T1 stand |
 | P3 | PC-ALE screen: concept layout on the gale-web base, message screens removed | Playwright walk of Idle, Scanning, Incoming, Linked passes on T1 |
 | P4 | Calls: place, answer, end; AMD send and receive; y dialogs through gale-key | two-station 2G call with AMD into dummy loads, scripted |
+| P4a | Ask (#167): `help_ask` on the ALE host, PC-ALE facts, GUIDE Ask screen, runner profile reading pc-ale-2 + greybeard-ale | one scripted question on T1 gets an `answered` reply with cited lines; runner down gives `not-reachable` |
 | P5 | 3G single-channel call | same, 3G |
 | P6 | Box: image builds with only these units; kiosk on tty1; power-cut and clock rules from `docs/terminal-plan.md` section 2 | QEMU image test and one real unit boot to the screen with no input |
 | P7 | Your evaluation (T3) | your word |
@@ -155,6 +173,8 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 | D9 | Name on the screen | "PC-ALE 2.0". The lineage credit to Charles Brain and Steve Hajducek is still held for Steve's OK (mars-relationships notes) |
 
 ## 11. Unchecked
+
+- greybeard-guide-agent (runner, protocol, agent rules) is private and not read here; whether the runner takes a PC-ALE profile without code changes.
 
 - What changed in private greybeard-ale since the public snapshot 4a58ad9.
 - How tightly the carve files depend on `core.cpp` (P0 measures it).
