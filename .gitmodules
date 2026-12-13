@@ -6,3 +6,7 @@
 	path = greybeard-ale-public
 	url = https://github.com/Alex-Pennington/greybeard-ale-public
 	branch = main
+[submodule "phoenix_nest_mars"]
+	path = phoenix_nest_mars
+	url = https://github.com/Alex-Pennington/phoenix_nest_mars
+	branch = feat/ale-core-split
