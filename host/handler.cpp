@@ -47,9 +47,12 @@ pcale::Host::Host(const std::string& path) {
         auto result = std::from_chars(poll.data(), end, poll_ms);
         if (result.ec != std::errc{} || result.ptr != end) throw invalid("invalid link-poll-ms");
     }
-    const auto socket = pna::settings::value("link-socket");
+    const bool via_controller = pna::settings::value("link") == "controller";
+    const auto socket = pna::settings::value(via_controller ? "controller-socket" : "link-socket");
+    if (via_controller && socket.empty())
+        throw invalid("link = controller requires controller-socket");
     if (!socket.empty()) {
-        monitor_ = std::make_unique<pna::LinkMonitor>(socket, std::max(200, poll_ms));
+        monitor_ = std::make_unique<pna::LinkMonitor>(socket, std::max(200, poll_ms), via_controller);
         monitor_->start();
     }
 }
