@@ -24,3 +24,7 @@ notes.txt
 
 # Out-of-tree builds
 build/
+
+/screen/node_modules/
+/screen/test/results/
+/screen/playwright-report/

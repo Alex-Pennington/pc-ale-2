@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src ws://127.0.0.1:4101/ws; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>PC-ALE 2.0</title>
+<link rel="stylesheet" href="screen.css">
+<script type="module" src="screen.js"></script>
+</head>
+<body>
+<header>
+  <div><strong>PC-ALE <small>2.0</small></strong><span>Automatic Link Establishment</span></div>
+  <button data-testid="settings">Settings <kbd>S</kbd></button>
+  <button data-testid="help">Help <kbd>H</kbd></button>
+  <output data-testid="state">Connecting</output>
+</header>
+<main>
+  <div class="column">
+    <section data-testid="incoming">
+      <h2>Incoming</h2>
+      <div class="row"><strong data-testid="caller">Waiting for calls</strong>
+        <button data-testid="answer" class="primary" disabled>Answer <kbd>A</kbd></button>
+        <button data-testid="decline" disabled>Decline <kbd>D</kbd></button>
+      </div>
+    </section>
+    <section class="grow">
+      <h2>Messages <small>AMD · UTC</small></h2>
+      <div data-testid="messages" tabindex="0"></div>
+      <div class="row">
+        <input data-testid="text" aria-label="AMD message" placeholder="M · Type a message">
+        <button class="primary" data-testid="send">Send <kbd>Enter</kbd></button>
+      </div>
+      <small>To <b data-testid="recipient"></b> · M to edit · Esc to leave</small>
+    </section>
+  </div>
+  <div class="column">
+    <section class="grow">
+      <h2>Contacts <small>★ Starred · ↑ ↓</small></h2>
+      <select size="5" data-testid="contacts" aria-label="Heard stations"></select>
+    </section>
+    <section data-testid="call">
+      <h2 data-testid="title">Call</h2>
+      <strong data-testid="peer">Select a station</strong>
+      <p data-testid="quality"></p>
+      <button class="primary" data-testid="dial">Call <kbd>C</kbd></button>
+      <button class="end" data-testid="end" hidden>End Call <kbd>E</kbd></button>
+    </section>
+  </div>
+</main>
+<section data-testid="signal" class="row">
+  <h2>Signal</h2>
+  <span>Frequency <b data-testid="frequency"></b></span>
+  <span>SNR <b data-testid="snr"></b></span>
+  <span>SYNC <b data-testid="sync"></b></span>
+  <div class="waterfall">Waterfall · No spectrum feed</div>
+</section>
+<footer><output data-testid="notice"></output><span data-testid="health"></span><time data-testid="utc"></time></footer>
+<dialog data-testid="confirm">
+  <h2>Confirm transmission</h2>
+  <p data-testid="summary"></p>
+  Press <kbd>y</kbd> to confirm · Any other key cancels
+</dialog>
+<dialog data-testid="info">
+  <h2 data-testid="heading"></h2>
+  <p data-testid="details"></p>
+  <form data-testid="ask">
+    <div class="row"><input required data-testid="question" aria-label="Question" placeholder="Ask about this screen">
+    <button data-testid="submit">Ask <kbd>Enter</kbd></button></div>
+    <p data-testid="reply"></p>
+  </form>
+  <button data-testid="close">Close <kbd>Esc</kbd></button>
+</dialog>
+</body>
+</html>
