@@ -2,3 +2,7 @@
 	path = .ai-rules
 	url = https://github.com/Alex-Pennington/greybeard-ai-rules
 	branch = project/pc-ale-2
+[submodule "greybeard-ale-public"]
+	path = greybeard-ale-public
+	url = https://github.com/Alex-Pennington/greybeard-ale-public
+	branch = main
