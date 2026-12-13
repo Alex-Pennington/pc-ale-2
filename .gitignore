@@ -21,3 +21,6 @@ notes.txt
 *.swp
 *.swo
 .DS_Store
+
+# Out-of-tree builds
+build/
