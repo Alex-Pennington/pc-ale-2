@@ -36,9 +36,8 @@ int main(int argc, char** argv) try {
     }
 
     if (station.empty()) return usage();
-    pcale::Host host(station);
 
-    // Block before WebServer starts threads so sigwait can shut them down cleanly.
+    // Block before the link monitor and WebServer start threads so sigwait can shut them down cleanly.
     sigset_t signals;
     sigemptyset(&signals);
     sigaddset(&signals, SIGINT);
@@ -48,6 +47,7 @@ int main(int argc, char** argv) try {
         return 1;
     }
 
+    pcale::Host host(station);
     pna::WebServer web(port, root, [&host](const std::string& line) { return host.handle(line); });
     if (!web.root_ok()) {
         std::cerr << "Invalid screen directory: " << root << '\n';
