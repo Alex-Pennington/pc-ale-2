@@ -3,6 +3,7 @@
 #include "net.h"
 #include "web_server.h"
 
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -32,6 +33,7 @@ void test_commands(const pna::WebServer::Handler& handle) {
 
     // Required fields in gale-web/src/core/core-api.json, status.reply.
     const auto status = dispatch(R"({"cmd":"status"})");
+    CHECK(status.at("store_mode").s == "real");
     CHECK(status.at("station").s == "TEST1");
     CHECK(!status.count("rid"));
     CHECK(status.at("ok").type == Type::Bool && status.at("ok").b);
@@ -109,6 +111,23 @@ void test_commands(const pna::WebServer::Handler& handle) {
     CHECK(start.at("next").type == Type::String && start.at("next_title").type == Type::String);
     CHECK(start.at("page").obj.at("id").s == "START");
 
+    for (auto cmd : {"status", "emcon"}) {
+        const auto request = std::string(R"({"cmd":")") + cmd + R"(","expect_store":")";
+        for (auto expected : {"", "real"}) {
+            const auto reply = dispatch(request + expected + R"("})");
+            CHECK(reply.at("store_mode").s == "real" && !reply.count("store_mismatch"));
+            if (std::string(cmd) == "status") CHECK(reply.at("ok").b);
+            else CHECK(!reply.at("ok").b && reply.at("error").s == "not in PC-ALE");
+        }
+        const auto mismatch = dispatch(request + R"(training"})");
+        CHECK(mismatch.at("ok").type == Type::Bool && !mismatch.at("ok").b);
+        CHECK(mismatch.at("store_mismatch").type == Type::Bool && mismatch.at("store_mismatch").b);
+        CHECK(mismatch.at("expected").s == "training" && mismatch.at("store_mode").s == "real");
+        const auto invalid = dispatch(request + R"(other"})");
+        CHECK(!invalid.at("ok").b && invalid.at("error").s == "expect_store is real or training");
+        CHECK(invalid.at("store_mode").s == "real" && !invalid.count("store_mismatch"));
+    }
+
     for (auto on : {"Y", "N"}) {
         const auto reply = dispatch(std::string(R"({"cmd":"emcon","on":")") + on + R"("})");
         CHECK(!reply.at("ok").b && reply.at("error").s == "not in PC-ALE");
@@ -128,6 +147,7 @@ void test_commands(const pna::WebServer::Handler& handle) {
         CHECK(reply.at("rid").type == Type::String && reply.at("rid").s == "007");
         CHECK(reply.at("ok").type == Type::Bool && !reply.at("ok").b);
         CHECK(reply.at("error").s == "not in PC-ALE");
+        CHECK(reply.at("store_mode").s == "real");
     }
 }
 
@@ -221,6 +241,29 @@ uint16_t free_port() {
     return ntohs(address.sin_port);
 }
 
+std::string read_text_frame(int fd) {
+    std::string buf;
+    auto receive = [&](size_t size) {
+        while (buf.size() < size) CHECK(pna::read_some(fd, buf) > 0);
+    };
+    receive(2);
+    CHECK(static_cast<unsigned char>(buf[0]) == 0x81);  // final text frame
+    uint64_t length = static_cast<unsigned char>(buf[1]);
+    CHECK(length <= 127);  // server frames are unmasked
+    size_t header = 2;
+    if (length >= 126) {
+        header += length == 126 ? 2 : 8;
+        receive(header);
+        length = 0;
+        for (size_t i = 2; i < header; ++i)
+            length = (length << 8) | static_cast<unsigned char>(buf[i]);
+    }
+    CHECK(length <= pna::WebServer::kMaxMessage);
+    receive(header + length);
+    CHECK(buf.size() == header + length);
+    return buf.substr(header);
+}
+
 void test_server(const std::string& root, const pna::WebServer::Handler& handle) {
     const auto port = free_port();
     pna::WebServer server(port, root, handle);
@@ -251,12 +294,20 @@ void test_server(const std::string& root, const pna::WebServer::Handler& handle)
     CHECK(response.find("HTTP/1.1 101 ") == 0);
     const std::string request = R"({"cmd":"status","rid":7})";
     CHECK(pna::send_all(fd, pna::web::make_client_frame(1, request)));
-    const auto reply = pna::WebServer::dispatch(handle, request);
+    const auto reply = read_text_frame(fd);
+    CHECK(reply.size() >= 126 && reply.size() <= 65535);
     CHECK(reply.find(R"({"rid":7,"ok":true,)") == 0);
-    const auto expected = pna::web::make_frame(1, reply);
-    response.clear();
-    while (response.size() < expected.size()) CHECK(pna::read_some(fd, response) > 0);
-    CHECK(response == expected);
+    CHECK(reply == pna::WebServer::dispatch(handle, request));
+    // Check the wire text before a JSON parser can collapse duplicate fields.
+    const auto mode = reply.find(R"("store_mode")");
+    CHECK(mode != std::string::npos && mode == reply.rfind(R"("store_mode")"));
+
+    // A long echoed request ID forces the 64-bit payload length.
+    const auto large = R"({"cmd":"unknown","rid":")" + std::string(65536, 'x') + R"("})";
+    CHECK(pna::send_all(fd, pna::web::make_client_frame(1, large)));
+    const auto refusal = read_text_frame(fd);
+    CHECK(refusal.size() > 65535);
+    CHECK(refusal == pna::WebServer::dispatch(handle, large));
     pna::close_fd(fd);
 }
 }
