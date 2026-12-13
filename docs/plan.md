@@ -179,7 +179,7 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 
 - What changed in private greybeard-ale since the public snapshot 4a58ad9.
 - How tightly the carve files depend on `core.cpp` (P0 measures it).
-- phoenix_nest_mars has no licence file on feat/appliance-core; code carved into GPL greybeard-ale needs your licence call.
+- phoenix_nest_mars has no licence file on feat/appliance-core; code carved into GPL pc-ale-2 needs your licence call.
 - Whether ale-scan can give a spectrum feed for the waterfall.
 - Whether gale-key's grant model works without the core's outbox (it keys "written bursts"; an ALE call or AMD may need a new grant type).
 - Licence limits already on record: SDRplay API not redistributable; MELPe code not included.
