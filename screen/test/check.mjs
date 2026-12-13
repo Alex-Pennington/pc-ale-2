@@ -24,6 +24,6 @@ inspect('.')
 console.log('Offline check passed')
 const api = JSON.parse(readFileSync('../greybeard-ale-public/apps/gale-web/src/core/core-api.json'))
 for (const cmd of Object.values(commands)) {
-  assert.ok(Object.hasOwn(api.commands, cmd) || ['amd_send', 'help_ask'].includes(cmd), cmd)
+  assert.ok(Object.hasOwn(api.commands, cmd) || cmd === 'help_ask', cmd)
 }
 console.log('Contract check passed for', Object.keys(commands).length, 'commands')

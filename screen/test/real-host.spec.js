@@ -105,39 +105,37 @@ test('Idle → Scanning, station reads and safe command refusals', async ({ page
 
   await key('c')
   await expect(ui('notice')).toBeVisible()
-  await expect(ui('notice')).toHaveText('not in PC-ALE')
+  await expect(ui('notice')).toContainText('no station controller')
   await expect(ui('confirm')).toBeHidden()
   await key('m')
   await ui('text').fill('FAKE AMD')
   await key('Enter')
-  await expect(ui('confirm')).toBeVisible()
-  await expect(ui('notice')).toBeEmpty()
-  expect(sent).not.toContain('amd_send')
-  await key('y')
+  await expect.poll(() => sent.filter(cmd => cmd === 'ale_call_prepare').length).toBe(2)
+  await expect(ui('confirm')).toBeHidden()
   await expect(ui('notice')).toBeVisible()
-  await expect(ui('notice')).toHaveText('not in PC-ALE')
+  await expect(ui('notice')).toContainText('no station controller')
   await expect(ui('send')).toBeEnabled()
   await expect(ui('text')).toHaveValue('FAKE AMD')
   await key('Escape')
 
-  // No local claim exists in P2. E reports the ale_calls refusal without
+  // No local claim exists without a controller. E reports the ale_calls refusal without
   // inventing a claim. Exercise the release refusal separately over the same WS.
   await expect(ui('end')).toBeHidden()
   await key('e')
   await expect(ui('notice')).toBeVisible()
-  await expect(ui('notice')).toHaveText('End Call: not in PC-ALE')
-  expect(sent.filter(cmd => cmd.startsWith('ale_call_') || cmd === 'amd_send'))
-    .toEqual(['ale_call_prepare', 'amd_send'])
+  await expect(ui('notice')).toContainText('End Call: no station controller')
+  expect(sent.filter(cmd => cmd.startsWith('ale_call_')))
+    .toEqual(['ale_call_prepare', 'ale_call_prepare'])
   const refusal = await page.evaluate(async () => {
     const { request } = await import('/core.js')
     return request('release', { claim: 'FAKE-CLAIM' }).catch(error => error.message)
   })
   expect(sent).toContain('ale_call_release')
-  expect(refusal).toBe('not in PC-ALE')
+  expect(refusal).toContain('no station controller')
   await expect(ui('state')).toHaveText('Scanning')
   expect(await page.evaluate(() => window.states)).not.toContain('Linked')
 })
 
-// Both remaining walk steps need P4's ale_call_* wiring and greybeard-ale#235.
+// These steps need an incoming word sequence and a controller fixture.
 test.fixme('Scanning → Incoming', async () => {})
 test.fixme('Incoming → Linked', async () => {})

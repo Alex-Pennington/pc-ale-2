@@ -44,7 +44,7 @@ void test_commands(const pna::WebServer::Handler& handle) {
     CHECK(!status.count("rid"));
     CHECK(status.at("ok").type == Type::Bool && status.at("ok").b);
     CHECK(status.at("modem_ready").type == Type::Bool && !status.at("modem_ready").b);
-    CHECK(status.at("emcon").type == Type::Bool && !status.at("emcon").b);
+    CHECK(status.at("emcon").type == Type::Bool && status.at("emcon").b);
     CHECK(status.at("on_duty").type == Type::String && status.at("on_duty").s.empty());
     CHECK(status.at("net").s.empty() && status.at("next_net").type == Type::Null);
     for (auto field : {"cap", "link", "clock", "keying"}) CHECK(status.at(field).is_object());
@@ -122,8 +122,7 @@ void test_commands(const pna::WebServer::Handler& handle) {
         for (auto expected : {"", "real"}) {
             const auto reply = dispatch(request + expected + R"("})");
             CHECK(reply.at("store_mode").s == "real" && !reply.count("store_mismatch"));
-            if (std::string(cmd) == "status") CHECK(reply.at("ok").b);
-            else CHECK(!reply.at("ok").b && reply.at("error").s == "not in PC-ALE");
+            CHECK(reply.at("ok").b);
         }
         const auto mismatch = dispatch(request + R"(training"})");
         CHECK(mismatch.at("ok").type == Type::Bool && !mismatch.at("ok").b);
@@ -134,19 +133,18 @@ void test_commands(const pna::WebServer::Handler& handle) {
         CHECK(invalid.at("store_mode").s == "real" && !invalid.count("store_mismatch"));
     }
 
-    for (auto on : {"Y", "N"}) {
-        const auto reply = dispatch(std::string(R"({"cmd":"emcon","on":")") + on + R"("})");
-        CHECK(!reply.at("ok").b && reply.at("error").s == "not in PC-ALE");
-    }
+}
+
+template<class Dispatch>
+void test_refused(Dispatch dispatch) {
     for (auto cmd : {"unknown", "voice_audio", "standing_prepare", "standing_off", "step",
-                     "audio_status", "audio_set", "settings_reset", "amd_send", "emcon",
+                     "audio_status", "audio_set", "settings_reset", "amd_send", "standing_confirm", "standing_cancel",
                      "key_import", "key_open", "key_zeroize", "channel_put", "channel_remove",
                      "identity_set", "scanner_hold",
                      "scanner_release", "scanner_record", "scanner_trim", "scanner_plan", "capture_audio",
                      "tuner_status", "tuner_channel", "tuner_recall", "tuner_tune", "tuner_antenna",
                      "tuner_set", "tuner_store", "tuner_bypass", "tuner_pre_tx", "tuner_post_tx",
-                     "key_prepare", "key_confirm", "key_cancel", "key_status", "ale_call_prepare",
-                     "ale_call_confirm", "ale_call_cancel", "ale_call_release", "ale_calls", "steps",
+                     "key_prepare", "key_confirm", "key_cancel", "key_status", "steps",
                      "step_prepare", "step_confirm", "step_cancel", "guide_page_put",
                      "guide_page_reset", "settings_set", "setup_station"}) {
         const auto reply = dispatch(std::string(R"({"rid":"007","cmd":")") + cmd + R"("})");
@@ -179,7 +177,9 @@ void test_station_reads(const std::filesystem::path& dir) {
                        nullptr, nullptr, nullptr) == SQLITE_OK);
     CHECK(sqlite3_close(lqa) == SQLITE_OK);
 
+    std::ofstream(conf, std::ios::app) << "emcon = off # explicit override\n";
     pcale::Host host(conf.string());
+    CHECK(!host.emcon());
     auto read = [&](const std::string& cmd) {
         pna::JsonValue reply;
         CHECK(pna::parse_json(host.handle(R"({"cmd":")" + cmd + R"("})"), reply));
@@ -341,9 +341,17 @@ struct FakeController {
                     while ((end = buf.find('\n')) != std::string::npos) {
                         lines.push_back(buf.substr(0, end));
                         buf.erase(0, end + 1);
-                        pna::send_all(fd, lines.back() == scan_status
-                            ? R"({"ok":true,"receivers":[{"reachable":true,"scanner":{"plan":"T0-controller"}}]})" "\n"
-                            : R"({"ok":false})" "\n");
+                        const auto& line = lines.back();
+                        std::string answer = R"({"ok":false})";
+                        if (line == scan_status)
+                            answer = R"({"ok":true,"receivers":[{"reachable":true,"scanner":{"plan":"T0-controller"}}]})";
+                        else if (line == R"({"cmd":"status"})")
+                            answer = R"({"ok":true,"ale":{"radio":"FAKE","service":"testsvc"}})";
+                        else if (line.find(R"("cmd":"claim")") != std::string::npos)
+                            answer = R"({"ok":true,"claim":"C-1","granted":true})";
+                        else if (line.find(R"("cmd":"release")") != std::string::npos)
+                            answer = R"({"ok":true,"released":true})";
+                        pna::send_all(fd, answer + "\n");
                     }
                 }
                 if (!buf.empty()) lines.push_back(buf);
@@ -406,6 +414,63 @@ void test_controller(const std::filesystem::path& dir, const std::string& root) 
     }
 }
 
+void test_calls(const std::filesystem::path& dir) {
+    // Separate socket from the scanner so even an extra read fails the test.
+    const auto path = (dir / "calls.sock").string();
+    const auto conf = dir / "calls.conf";
+    std::ofstream(conf) << "station = TEST1\ndb-dir = " << dir.string()
+                        << "\ncontroller-socket = " << path << "\n";
+    std::ofstream(dir / "TEST1.channels") << "PNA CHANNEL PLAN 1\nTESTCH|||TEST|fake|||testsvc|TESTCH\n";
+    std::vector<std::string> lines;
+    {
+        FakeController controller(path, lines);
+        pcale::Host host(conf.string());
+        auto send = [&](const std::string& request) {
+            pna::JsonValue reply;
+            CHECK(pna::parse_json(pna::WebServer::dispatch(
+                [&](const std::string& line) { return host.handle(line); }, request), reply));
+            return reply.obj;
+        };
+        const std::string prepare = R"({"cmd":"ale_call_prepare","service":"testsvc","to":"TESTADDR","channel":"TESTCH")";
+        const auto plain = prepare + "}";
+        const auto with_amd = prepare + R"(,"amd":"PCALE TEST"})";
+        CHECK(send(R"({"cmd":"emcon"})").at("emcon").b);
+        CHECK(!send(with_amd).at("ok").b);
+        CHECK(!send(R"({"cmd":"emcon","on":"off"})").at("emcon").b);
+        test_refused(send);
+        const auto invalid = send(prepare + R"(,"amd":"lowercase"})");
+        CHECK(!invalid.at("ok").b && invalid.at("error").s.find("amd") != std::string::npos);
+        const auto id = send(with_amd).at("prepare_id").s;
+        CHECK(send(R"({"cmd":"ale_call_cancel","prepare_id":")" + id + R"("})").at("dropped").b);
+        for (const auto& request : {plain, with_amd}) {
+            const auto prepared = send(request);
+            CHECK(prepared.at("ok").b);
+            const auto confirm = R"({"cmd":"ale_call_confirm","prepare_id":")" + prepared.at("prepare_id").s + R"(")";
+            std::this_thread::sleep_for(std::chrono::milliseconds(550));
+            CHECK(!send(confirm + "}").at("ok").b);
+            CHECK(!send(confirm + R"(,"confirm":"N"})").at("ok").b);
+            const auto yes = confirm + R"(,"confirm":"Y"})";
+            CHECK(send(R"({"cmd":"emcon","on":"on"})").at("emcon").b);
+            CHECK(!send(yes).at("ok").b);
+            CHECK(!send(R"({"cmd":"emcon","on":"off"})").at("emcon").b);
+            CHECK(send(yes).at("claim").s == "C-1");
+            CHECK(send(R"({"cmd":"ale_calls"})").at("calls").arr.at(0).obj.at("claim").s == "C-1");
+            CHECK(send(R"({"cmd":"ale_call_release","claim":"C-1"})").at("released").b);
+        }
+    }
+    for (const auto& line : lines) std::cout << "Fake controller received " << line << '\n';
+    const std::string status = R"({"cmd":"status"})";
+    const std::string release = R"({"cmd":"release","claim":"C-1"})";
+    const std::string claim = R"({"cmd":"claim","owner":"core","service":"testsvc","kind":"operator",)"
+                              R"("to":"TESTADDR","channel":"TESTCH","confirmed":true)";
+    const std::vector<std::string> expected = {
+        status,  // cancelled preparation
+        status, claim + "}", status, release,
+        status, claim + R"(,"amd":"PCALE TEST"})", status, release
+    };
+    CHECK(lines == expected);
+}
+
 void test_stations(const std::string& root) {
     namespace fs = std::filesystem;
     std::string pattern = (fs::temp_directory_path() / "ale-XXXXXX").string();
@@ -418,6 +483,7 @@ void test_stations(const std::string& root) {
 
     test_station_reads(dir);
     test_controller(dir, root);
+    test_calls(dir);
 }
 }
 
