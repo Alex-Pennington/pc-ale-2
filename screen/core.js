@@ -11,7 +11,8 @@ let sequence = 0
 const pending = new Map()
 
 export function connect(onOpen, onClose) {
-  socket = new WebSocket('ws://127.0.0.1:4101/ws')
+  if (location.hostname !== '127.0.0.1') throw new Error('PC-ALE requires loopback')
+  socket = new WebSocket('/ws')
   socket.onopen = onOpen
   socket.onmessage = event => {
     const reply = JSON.parse(event.data)

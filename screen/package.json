@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/check.mjs && node test/run.mjs"
+    "test": "node test/check.mjs && node test/run.mjs",
+    "test:real": "../scripts/build-host.sh && node test/run.mjs --real"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
