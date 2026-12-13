@@ -36,10 +36,13 @@ void test_commands(const pna::WebServer::Handler& handle) {
     CHECK(!status.count("rid"));
     CHECK(status.at("ok").type == Type::Bool && status.at("ok").b);
     CHECK(status.at("modem_ready").type == Type::Bool && !status.at("modem_ready").b);
-    CHECK(status.at("emcon").type == Type::Bool);
+    CHECK(status.at("emcon").type == Type::Bool && !status.at("emcon").b);
+    CHECK(status.at("on_duty").type == Type::String && status.at("on_duty").s.empty());
+    CHECK(status.at("net").s.empty() && status.at("next_net").type == Type::Null);
+    for (auto field : {"cap", "link", "clock", "keying"}) CHECK(status.at(field).is_object());
     for (auto field : {"store_mode", "station", "modem", "sending"})
         CHECK(status.at(field).type == Type::String);
-    for (auto field : {"queued", "sent", "acked", "failed", "received", "unacked", "held",
+    for (auto field : {"queued", "sent", "delivered", "acked", "failed", "received", "unacked", "held",
                        "cancelled", "overheard", "garbled", "unverified", "written",
                        "receipted", "unacked_not_receipted", "acks_waiting", "frames_dropped"})
         CHECK(status.at(field).type == Type::Number && status.at(field).n == 0);
@@ -61,6 +64,19 @@ void test_commands(const pna::WebServer::Handler& handle) {
     for (const auto& row : settings.at("settings").arr)
         for (auto field : {"key", "group", "label", "type", "class", "gate", "applies"})
             CHECK(row.obj.at(field).type == Type::String);
+
+    const auto keying = read(R"({"cmd":"keying_settings"})");
+    CHECK(keying.at("file").type == Type::String && keying.at("keying").is_object());
+    CHECK(keying.at("keying").obj.at("station").s == "TEST1");
+    const auto raw = read(R"({"cmd":"rx_raw"})");
+    CHECK(raw.at("text").type == Type::String && raw.at("text").s.empty());
+    const auto log = read(R"({"cmd":"station_log"})");
+    CHECK(log.at("entries").is_array() && log.at("entries").arr.empty());
+
+    // No help unit or external runner in T0. Verify AleApi's own refusal.
+    const auto ask = dispatch(R"({"cmd":"help_ask","question":"Test?","screen":"{}"})");
+    CHECK(ask.at("ok").type == Type::Bool && !ask.at("ok").b);
+    CHECK(ask.at("error").s.find("help-unit is not set") != std::string::npos);
 
     const auto guide = read(R"({"cmd":"guide_list"})");
     CHECK(guide.at("training").type == Type::Bool);
@@ -93,7 +109,14 @@ void test_commands(const pna::WebServer::Handler& handle) {
     CHECK(start.at("next").type == Type::String && start.at("next_title").type == Type::String);
     CHECK(start.at("page").obj.at("id").s == "START");
 
-    for (auto cmd : {"unknown", "channel_put", "channel_remove", "identity_set", "scanner_hold",
+    for (auto on : {"Y", "N"}) {
+        const auto reply = dispatch(std::string(R"({"cmd":"emcon","on":")") + on + R"("})");
+        CHECK(!reply.at("ok").b && reply.at("error").s == "not in PC-ALE");
+    }
+    for (auto cmd : {"unknown", "voice_audio", "standing_prepare", "standing_off", "step",
+                     "audio_status", "audio_set", "settings_reset", "amd_send", "emcon",
+                     "key_import", "key_open", "key_zeroize", "channel_put", "channel_remove",
+                     "identity_set", "scanner_hold",
                      "scanner_release", "scanner_record", "scanner_trim", "scanner_plan", "capture_audio",
                      "tuner_status", "tuner_channel", "tuner_recall", "tuner_tune", "tuner_antenna",
                      "tuner_set", "tuner_store", "tuner_bypass", "tuner_pre_tx", "tuner_post_tx",
@@ -123,9 +146,11 @@ void test_station_reads() {
     const auto plan = dir / "TEST1.channels";
     const auto db = dir / "fake.sqlite";
     std::ofstream(conf) << "station = TEST1\ndb-dir = " << pattern << "\ngale-dir = " << pattern
+                        << "\nown-address = " << pattern << "/fake-own"
                         << "\nlqa-db = " << db.string() << "\nwords = " << pattern << "/fake-words"
                         << "\ncaptures = " << pattern << "/empty\n"
                         << "link-socket = " << pattern << "/missing.sock\nlink-poll-ms = 500\n";
+    std::ofstream(dir / "fake-own") << "# Fake addresses for T0 only\nfake1\nFAKE2\n";
     fs::create_directory(dir / "empty");
     std::ofstream(plan) << "PNA CHANNEL PLAN 1\nFAKE-A|||TEST|fake\n";
     sqlite3* lqa = nullptr;
@@ -136,10 +161,10 @@ void test_station_reads() {
     CHECK(sqlite3_close(lqa) == SQLITE_OK);
 
     pcale::Host host(conf.string());
-    auto read = [&](const std::string& cmd, bool ok = true) {
+    auto read = [&](const std::string& cmd) {
         pna::JsonValue reply;
         CHECK(pna::parse_json(host.handle(R"({"cmd":")" + cmd + R"("})"), reply));
-        CHECK(reply.obj.at("ok").type == Type::Bool && reply.obj.at("ok").b == ok);
+        CHECK(reply.obj.at("ok").type == Type::Bool && reply.obj.at("ok").b);
         return reply.obj;
     };
     for (auto cmd : {"channels_list", "channels_get_full"}) {
@@ -154,12 +179,15 @@ void test_station_reads() {
     std::ofstream(plan) << "PNA CHANNEL PLAN 1\nFAKE-B|||EDIT|fake\n";
     CHECK(read("channels_list").at("channels").arr.at(0).obj.at("name").s == "FAKE-A");
     // No controller table to reload, but the local file must be read again.
-    CHECK(read("channels_reload", false).at("error").s.find("no station controller") != std::string::npos);
+    CHECK(read("channels_reload").at("source").s == "plan file");
     const auto edited = read("channels_list");
     CHECK(edited.at("channels").arr.size() == 1);
     CHECK(edited.at("channels").arr.at(0).obj.at("name").s == "FAKE-B");
 
-    CHECK(read("identity_get").at("identities").is_array());
+    const auto identity = read("identity_get");
+    CHECK(identity.at("identities").is_array() && identity.at("station").s == "TEST1");
+    const auto& addresses = identity.at("addresses").arr;
+    CHECK(addresses.size() == 2 && addresses[0].s == "FAKE1" && addresses[1].s == "FAKE2");
     const auto scanner = read("scanner_status");
     CHECK(scanner.at("source").b && !scanner.at("reachable").b);
     CHECK(scanner.at("view").s == "no scanner" && scanner.at("scanner").type == Type::Null);
