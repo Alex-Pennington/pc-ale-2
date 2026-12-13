@@ -149,7 +149,7 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 | Stage | Work | Done when |
 |---|---|---|
 | P0a | New PC-ALE repo with greybeard-ale-public as a pinned submodule; build greybeard-ale-public from the pin | build passes, `git submodule status` shows the pin |
-| P0 | Build `pna_ale` from the pinned phoenix_nest_mars; move the pin to its default branch when the split PR merges | build passes, `git submodule status` shows the pin |
+| P0 | Build `pna_ale` from the pinned phoenix_nest_mars; move the pin to the branch the split PR merges into when it merges | build passes, `git submodule status` shows the pin |
 | P1 | ALE host skeleton: serves a built screen on 4101, answers `status`, refuses everything else | T0 unit tests pass |
 | P2 | Read side: scanner, heard, words, channels, health, guide from the station file and the radio programs | gale-web's stub tests for those commands pass against the real host on the T1 stand |
 | P3 | PC-ALE screen: concept layout on the gale-web base, message screens removed | Playwright walk of Idle, Scanning, Incoming, Linked passes on T1 |
