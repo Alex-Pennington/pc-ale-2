@@ -14,13 +14,14 @@ public:
 
     pna::ChannelPlan* channel_plan() override { return channels_.get(); }
     pna::LinkMonitor* link_monitor() const override { return monitor_.get(); }
-    pna::GaleKey* gale_key() const override { return nullptr; }
+    pna::GaleKey* gale_key() const override { return key_.get(); }
     const std::string& station() const override { return call_; }
     void note(const std::string&) override {}
 
 private:
     std::string call_;
     std::unique_ptr<pna::ChannelPlan> channels_;
+    std::unique_ptr<pna::GaleKey> key_;
     std::unique_ptr<pna::LinkMonitor> monitor_;
 };
 }

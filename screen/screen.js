@@ -47,7 +47,7 @@ function controls() {
   ui.answer.disabled = ui.decline.disabled = busy || !incoming
   ui.dial.disabled = busy || !target() || !!incoming
   ui.recipient.textContent = target() || 'select a station'
-  ui.send.disabled = busy || !target() || !ui.text.value.trim()
+  ui.send.disabled = busy || !!active || !!incoming || !target() || !ui.text.value.trim()
   ui.end.disabled = busy || !active?.claim
   ui.end.hidden = !active
   ui.dial.hidden = !!active
@@ -94,8 +94,8 @@ async function readCalls() {
   try {
     return await request('calls')
   } catch (error) {
-    // P2 refuses ale_calls. Keep the other reads live until P4 supplies it.
-    if (error.message !== 'not in PC-ALE') throw error
+    // Keep receive-only stations usable without a controller.
+    if (!error.message.startsWith('no station controller is set up')) throw error
     return { calls: [], linked: [], error: error.message }
   }
 }
@@ -149,12 +149,12 @@ async function transmit(action) {
   }
 }
 
-async function call(alert) {
+async function call(alert, amd) {
   const station = stations[ui.contacts.selectedIndex]
   const to = alert?.caller || station.address
   const id = eventId(alert)
   const prepared = await request('prepare', {
-    to, service: (alert ? alert.service : station.service) || service, channel: alert?.channel
+    to, service: (alert ? alert.service : station.service) || service, channel: alert?.channel, amd
   })
   const prepare_id = prepared.prepare_id
   const { channel } = prepared.confirm
@@ -162,13 +162,18 @@ async function call(alert) {
   // The core rejects a confirmation in the first half second.
   await new Promise(resolve => setTimeout(resolve, 510))
   const valid = () => !active && id === eventId(incoming) && polling
-  const summary = (alert ? 'Answer by calling back ' : 'Call ') + to + ' on ' + channel + '?'
+  const summary = amd ? 'Send AMD to ' + to + ' on ' + channel + '?\n' + amd
+    : (alert ? 'Answer by calling back ' : 'Call ') + to + ' on ' + channel + '?'
   if (!valid() || !await confirmTransmission(summary) || !valid()) {
     return request('cancel', { prepare_id })
   }
   await request('confirm', { prepare_id, confirm: 'Y' })
   if (alert) dismissed = id
-  ui.notice.textContent = 'Call requested'
+  if (amd) {
+    ui.text.value = ''
+    ui.text.blur()
+  }
+  ui.notice.textContent = amd ? 'AMD call requested' : 'Call requested'
 }
 
 ui.answer.onclick = () => transmit(() => call(incoming))
@@ -184,15 +189,7 @@ ui.end.onclick = () => transmit(async () => {
   const result = await request('release', { claim: active.claim })
   ui.notice.textContent = result.released ? 'Call ended' : result.why
 })
-ui.send.onclick = () => transmit(async () => {
-  const to = target()
-  const text = ui.text.value.trim()
-  if (!await confirmTransmission('Send AMD to ' + to + '?\n' + text)) return
-  await request('send', { to, text })
-  ui.text.value = ''
-  ui.text.blur()
-  ui.notice.textContent = 'AMD accepted'
-})
+ui.send.onclick = () => transmit(() => call(null, ui.text.value.trim()))
 ui.contacts.onchange = ui.text.oninput = controls
 
 ui.settings.onclick = async () => {

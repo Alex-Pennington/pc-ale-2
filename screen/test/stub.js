@@ -25,6 +25,7 @@ export async function start() {
       server.close()
     }
   }
+  let prepared, sequence = 0
   function reply(req) {
     const linked = stub.state === 'Linked'
     switch (req.cmd) {
@@ -38,8 +39,13 @@ export async function start() {
       case 'station_health': return { clock: { wwv: { fix: true }, gps: { fresh: true, fix: true } }, health: { state: 'OK' } }
       case 'ale_calls': return { ale: { service: 'TEST' }, linked: linked ? [link] : [],
         calls: linked ? [{ ...link, claim: 'C-1', state: 'linked', lqa: { rx_sinad: 15 } }] : [] }
-      case 'ale_call_prepare': return { prepare_id: 'AC-1', confirm: { to: req.to, channel: 'CH1' } }
+      case 'ale_call_prepare':
+        prepared = { ...req, id: 'AC-' + ++sequence }
+        return { prepare_id: prepared.id, confirm: { to: req.to, channel: 'CH1' } }
       case 'ale_call_confirm':
+        if (req.confirm !== 'Y' || req.prepare_id !== prepared?.id) return { ok: false }
+        link.to = prepared.to
+        prepared = null
         stub.state = 'Linked'
         return {}
       case 'ale_call_release':
@@ -47,8 +53,10 @@ export async function start() {
         return { released: true }
       case 'settings_list': return { settings: [{ label: 'Mode', value: 'Test' }] }
       case 'help_ask': return { status: 'answered', lines: ['Ready'] }
-      case 'amd_send':
-      case 'ale_call_cancel': return {}
+      case 'ale_call_cancel':
+        if (req.prepare_id !== prepared?.id) return { ok: false }
+        prepared = null
+        return { dropped: true }
       default: return { ok: false, error: 'Unexpected command' }
     }
   }

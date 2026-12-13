@@ -9,8 +9,10 @@
 
 #include <algorithm>
 #include <charconv>
+#include <fstream>
 #include <iterator>
 #include <map>
+#include <regex>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -18,8 +20,29 @@
 pcale::Host::Host(const std::string& path) {
     std::vector<std::string> args;
     std::string error;
-    if (!pna::read_config(path, &args, &error))
-        throw std::runtime_error("Invalid station file: " + error);
+    const auto invalid = [&](const std::string& why) {
+        return std::runtime_error("Invalid station file " + path + ": " + why);
+    };
+    // emcon is a host-only setting. Preserve line numbers for the library parser.
+    std::ifstream file(path);
+    if (!file) throw invalid("cannot open");
+    const std::regex setting(R"re(^\s*emcon\s*=\s*(on|off|"on"|"off")\s*(#.*)?$)re");
+    std::string config, line;
+    bool seen_emcon = false;
+    set_emcon(true);
+    while (std::getline(file, line)) {
+        std::smatch match;
+        if (std::regex_match(line, match, setting)) {
+            if (seen_emcon) throw invalid("duplicate emcon");
+            seen_emcon = true;
+            set_emcon(match[1] == "on" || match[1] == "\"on\"");
+        } else {
+            config += line;
+        }
+        config += '\n';
+    }
+    if (file.bad()) throw invalid("cannot read");
+    if (!pna::read_config_text(config, &args, &error)) throw invalid(error);
     // args_map keeps the last value. Preserve the single-station startup check.
     if (std::count(args.begin(), args.end(), "--station") > 1)
         throw std::runtime_error("Invalid station file " + path + ": duplicate station");
@@ -30,9 +53,6 @@ pcale::Host::Host(const std::string& path) {
     pna::settings::init(start);
     pna::sv::set_paths(pna::sv::paths_from_settings());
 
-    const auto invalid = [&](const std::string& why) {
-        return std::runtime_error("Invalid station file " + path + ": " + why);
-    };
     call_ = pna::settings::value("station");
     if (!pna::valid_station(call_) || pna::is_broadcast(call_))
         throw invalid("expected station = CALL");
@@ -48,9 +68,24 @@ pcale::Host::Host(const std::string& path) {
         if (result.ec != std::errc{} || result.ptr != end) throw invalid("invalid link-poll-ms");
     }
     const bool via_controller = pna::settings::value("link") == "controller";
-    const auto socket = pna::settings::value(via_controller ? "controller-socket" : "link-socket");
-    if (via_controller && socket.empty())
+    auto controller = pna::settings::value("controller-socket");
+    if (controller.empty()) controller = pna::settings::value("gale-key-socket");
+    if (via_controller && controller.empty())
         throw invalid("link = controller requires controller-socket");
+    if (!controller.empty()) {
+        int timeout = pna::kControllerTimeoutMs;
+        auto value = pna::settings::value("controller-timeout-ms");
+        if (value.empty()) value = pna::settings::value("gale-key-timeout-ms");
+        if (!value.empty()) {
+            const auto end = value.data() + value.size();
+            auto result = std::from_chars(value.data(), end, timeout);
+            if (result.ec != std::errc{} || result.ptr != end || timeout <= 0)
+                throw invalid("invalid controller-timeout-ms");
+        }
+        auto link = std::make_shared<pna::GaleKeySocket>(controller, timeout);
+        key_ = std::make_unique<pna::GaleKey>(link, "");
+    }
+    const auto socket = via_controller ? controller : pna::settings::value("link-socket");
     if (!socket.empty()) {
         monitor_ = std::make_unique<pna::LinkMonitor>(socket, std::max(200, poll_ms), via_controller);
         monitor_->start();
@@ -62,15 +97,16 @@ std::string pcale::Host::handle(const std::string& line) {
     if (!pna::parse_flat_object(line, request)) request.clear();
     const auto& cmd = request["cmd"];
 
-    // AleApi also handles writes and transmit commands. Admit only P2 reads.
-    static constexpr std::string_view reads[] = {
+    // AleApi also handles writes and transmit commands. Admit only reads, operator calls and EMCON.
+    static constexpr std::string_view allowed[] = {
         "status", "channels_list", "channels_get_full", "channels_reload", "identity_get",
         "scanner_status", "heard_stations", "word_feed", "rx_log", "rx_raw", "receivers_status",
         "captures_list", "station_health", "station_log", "setup_status", "settings_list",
         "keying_settings", "guide_get", "guide_list", "guide_page_get", "guide_help",
-        "guide_start", "help_ask"
+        "guide_start", "help_ask", "emcon", "ale_calls",
+        "ale_call_prepare", "ale_call_confirm", "ale_call_cancel", "ale_call_release"
     };
-    if (std::find(std::begin(reads), std::end(reads), cmd) != std::end(reads))
+    if (std::find(std::begin(allowed), std::end(allowed), cmd) != std::end(allowed))
         return pna::AleApi::handle(*this, line);
 
     const auto& expected = request["expect_store"];
