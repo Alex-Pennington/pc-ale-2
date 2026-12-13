@@ -154,7 +154,10 @@ class Station:
         return reply
 
 
-def monitor(caller, answerer, claim, args, baseline, report):
+ACTIVE_STATES = ("waiting", "calling", "linked")
+
+
+def monitor(caller, answerer, claim, args, baseline, report, last):
     start = time.monotonic()
     linked = heard = False
     if args.dry_run:
@@ -164,17 +167,17 @@ def monitor(caller, answerer, claim, args, baseline, report):
             time.sleep(max(0, start + i - time.monotonic()))
             if time.monotonic() >= start + 60:
                 break
-        if not linked:
-            calls = caller.ask("ale_calls").get("calls", [])
-            for call in calls:
-                if call["claim"] != claim:
-                    continue
-                state = call["state"]
-                if state == "linked":
-                    linked = True
-                    report("linked")
-                elif state not in ("waiting", "calling"):
-                    raise RuntimeError("claim " + state)
+        for call in caller.ask("ale_calls").get("calls", []):
+            if call["claim"] != claim:
+                continue
+            state = call["state"]
+            why = call.get("why") or ""
+            last.update(state=state, why=why, at=call.get("at"))
+            if state == "linked" and not linked:
+                linked = True
+                report("linked")
+            elif state not in ACTIVE_STATES:
+                raise RuntimeError(f"claim {state}" + (f": {why}" if why else ""))
         if not heard:
             for row in answerer.ask("word_feed").get("transmissions", []):
                 if (row["start"] not in baseline and args.address in row["called"]
@@ -189,10 +192,24 @@ def monitor(caller, answerer, claim, args, baseline, report):
     raise TimeoutError(f"poll timeout (linked={linked}, heard={heard})")
 
 
-def exercise(caller, answerer, args, report):
-    baseline = {row["start"] for row in answerer.ask("word_feed").get("transmissions", [])}
-    claim = None
+def release(caller, claim, dry_run, report):
     try:
+        reply = caller.ask("ale_call_release", claim=claim)
+    except RuntimeError as exc:
+        if "not held" not in str(exc):
+            raise
+        report(f"already ended ({exc})")
+        return
+    if not reply.get("released", dry_run):
+        raise RuntimeError("claim not released")
+    report("released")
+
+
+def exercise(caller, answerer, args, report):
+    claim = failure = None
+    last = {}
+    try:
+        baseline = {row["start"] for row in answerer.ask("word_feed").get("transmissions", [])}
         if caller.ask("emcon", on="off").get("emcon", not args.dry_run) is not False:
             raise RuntimeError("EMCON still on")
         fields = dict(service=args.service, to=args.address, channel=args.channel)
@@ -212,19 +229,34 @@ def exercise(caller, answerer, args, report):
         if not args.dry_run:
             signal.alarm(60)
         try:
-            monitor(caller, answerer, claim, args, baseline, report)
+            monitor(caller, answerer, claim, args, baseline, report, last)
         finally:
             signal.alarm(0)
+            if last:
+                report("last call " + json.dumps(last))
+    except (Exception, KeyboardInterrupt) as exc:
+        failure = exc
     finally:
         try:
-            if claim:
-                if not caller.ask("ale_call_release", claim=claim).get("released", args.dry_run):
-                    raise RuntimeError("claim not released")
-                report("released")
+            if claim and (not last or last["state"] in ACTIVE_STATES):
+                release(caller, claim, args.dry_run, report)
+        except (Exception, KeyboardInterrupt) as exc:
+            if failure is None:
+                failure = exc
+            else:
+                report(f"release error: {exc}")
         finally:
-            if not caller.ask("emcon", on="on").get("emcon", args.dry_run):
-                raise RuntimeError("EMCON restoration failed")
-            report("EMCON on")
+            try:
+                if not caller.ask("emcon", on="on").get("emcon", args.dry_run):
+                    raise RuntimeError("EMCON restoration failed")
+                report("EMCON on")
+            except (Exception, KeyboardInterrupt) as exc:
+                if failure is None:
+                    failure = exc
+                else:
+                    report(f"EMCON error: {exc}")
+    if failure is not None:
+        raise failure
 
 
 def main():

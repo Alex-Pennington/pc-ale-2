@@ -1,0 +1,103 @@
+"""Offline coordinator tests. Run with python3 scripts/test_p4.py."""
+import contextlib
+import io
+import unittest
+from unittest.mock import patch
+
+import p4
+
+
+class FakeStation:
+    def __init__(self, *states, release_error=None, emcon_error=False, heard=True):
+        self.states = iter(states)
+        self.release_error = release_error
+        self.emcon_error = emcon_error
+        self.commands = []
+        self.heard = heard
+        self.polls = 0
+
+    def connected(self, config):
+        return contextlib.nullcontext(self)
+
+    def ask(self, cmd, **fields):
+        self.commands.append((cmd, fields))
+        if cmd == "emcon":
+            if fields["on"] == "on" and self.emcon_error:
+                raise RuntimeError("restore refused")
+            return {"emcon": fields["on"] == "on"}
+        if cmd == "ale_call_prepare":
+            return {"confirm": fields, "prepare_id": "P"}
+        if cmd == "ale_call_confirm":
+            return {"claim": "C"}
+        if cmd == "ale_calls":
+            state = next(self.states)
+            if isinstance(state, Exception):
+                raise state
+            why = "no response (2 calls)" if state == "failed" else ""
+            return {"calls": [dict(claim="C", state=state, why=why, at=42)]}
+        if cmd == "ale_call_release":
+            if self.release_error:
+                raise RuntimeError(self.release_error)
+            return {"released": True}
+        if cmd == "word_feed":
+            self.polls += 1
+            if not self.heard or self.polls == 1:
+                return {}
+            return {"transmissions": [dict(start=1, called=["dest"], channel="chan")]}
+        raise AssertionError(cmd)
+
+
+class ExerciseTest(unittest.TestCase):
+    def run_call(self, caller, status, heard=True):
+        answerer = FakeStation(heard=heard)
+        output = io.StringIO()
+        argv = ["p4.py", "--station-file-caller", "a", "--station-file-answerer", "b",
+                "alpha", "bravo", "svc", "dest", "chan"]
+        with patch.object(p4, "Station", side_effect=[caller, answerer]), \
+                patch.object(p4.sys, "argv", argv), patch.object(p4.os, "chdir"), \
+                patch.object(p4.time, "sleep"), patch.object(p4.signal, "alarm"), \
+                contextlib.redirect_stdout(output):
+            result = p4.main()
+        summary = output.getvalue().strip()
+        self.assertEqual(result, status, summary)
+        self.assertEqual(caller.commands[-1], ("emcon", {"on": "on"}))
+        return summary
+
+    def test_failed(self):
+        caller = FakeStation("failed")
+        summary = self.run_call(caller, 1)
+        self.assertIn("FAIL claim failed: no response (2 calls)", summary)
+        self.assertIn('"at": 42', summary)
+        self.assertNotIn("ale_call_release", dict(caller.commands))
+
+    def test_linked_released(self):
+        caller = FakeStation("linked")
+        summary = self.run_call(caller, 0)
+        self.assertIn(("ale_call_release", {"claim": "C"}), caller.commands)
+        self.assertRegex(summary, r"linked.*released.*PASS")
+
+    def test_not_held(self):
+        caller = FakeStation("linked", release_error="claim C is not held")
+        self.assertRegex(self.run_call(caller, 0), r"already ended.*not held.*PASS")
+
+    def test_linked_then_ended(self):
+        caller = FakeStation("linked", "ended")
+        summary = self.run_call(caller, 1, heard=False)
+        self.assertRegex(summary, r"linked.*FAIL claim ended")
+        self.assertNotIn("ale_call_release", dict(caller.commands))
+
+    def test_poll_error_survives_both_cleanup_errors(self):
+        caller = FakeStation(TimeoutError("poll failed"), release_error="release refused",
+                             emcon_error=True)
+        self.assertRegex(self.run_call(caller, 1),
+                         r"release refused.*restore refused.*FAIL poll failed")
+
+    def test_cleanup_preserves_failure(self):
+        caller = FakeStation("failed", emcon_error=True)
+        self.assertRegex(self.run_call(caller, 1), r"restore refused.*FAIL claim failed")
+        caller = FakeStation("linked", release_error="release refused", emcon_error=True)
+        self.assertRegex(self.run_call(caller, 1), r"restore refused.*FAIL release refused")
+
+
+if __name__ == "__main__":
+    unittest.main()
