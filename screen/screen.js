@@ -212,15 +212,43 @@ ui.help.onclick = () => {
   ui.info.showModal()
   ui.question.focus()
 }
-ui.ask.onsubmit = async event => {
+let thread
+ui.ask.onsubmit = event => {
   event.preventDefault()
+  ask(ui.question.value)
+}
+
+async function ask(question, choice) {
+  if (ui.submit.disabled) return
+  ui.submit.disabled = ui.question.disabled = true
+  ui.choices.replaceChildren()
   ui.reply.textContent = 'Asking…'
   try {
+    // Only the state label is safe to share. The core forwards snapshot text verbatim.
     const screen = JSON.stringify({ id: 'main', lines: [ui.state.textContent], elements: [] })
-    const reply = await request('ask', { question: ui.question.value, screen })
-    ui.reply.textContent = reply.lines?.join('\n') || reply.status
+    const reply = await request('ask', { question, screen, thread, choice })
+    if (reply.status !== 'answered') {
+      ui.reply.textContent = reply.status === 'refused' ? 'Question refused.' : 'Help runner not reachable.'
+      return
+    }
+    thread = reply.thread
+    ui.question.value = ''
+    ui.reply.textContent = reply.lines.join('\n')
+    if (!thread || !Array.isArray(reply.choices)) return
+    for (const option of reply.choices) {
+      const n = option?.n
+      if (!Number.isInteger(n) || n < 1 || n > 9 || typeof option.label !== 'string') continue
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = n + '. ' + option.label
+      button.onclick = () => ask(option.label, n)
+      ui.choices.append(button)
+    }
   } catch (error) {
     ui.reply.textContent = error.message
+  } finally {
+    ui.submit.disabled = ui.question.disabled = false
+    if (ui.info.open && !ui.ask.hidden) ui.question.focus()
   }
 }
 ui.close.onclick = () => ui.info.close()

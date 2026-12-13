@@ -106,6 +106,8 @@ What exists today (read, phoenix_nest_mars d21223e):
 - The runner and its rules live in greybeard-guide-agent (private, not read here). The design approved on 2026-12-11 runs `claude -p` read-only on the station host, saves every Q&A in `jobs/<id>/`, kept on the station (mars-helpdesk notes, not checked here).
 - The core has a GUIDE-ASK page merged on feat/appliance-core (d21223e, "the GUIDE-ASK page for Ask (#167)").
 
+In the PC-ALE station file, set `help-unit = alpha-01` (use the assigned `alpha-NN`, `gangleri` or `har`). Without it the core refuses Ask before contacting the runner. The optional settings `help-runner = 127.0.0.1:7381` (IPv4 address and port for POST `/ask`) and `help-timeout-s = 330` (1–3600 seconds) show the defaults. The host applies the core scrubber to the question before dispatch. The core passes screen text through, so the screen includes only the displayed ALE state.
+
 For PC-ALE:
 - The ALE host answers `help_ask` with the same request and reply fields. The new screen has its own Ask page that uses those fields.
 - The facts change. The core sends services, emcon, radios, receivers and errors. PC-ALE has no services, so it sends instead: the ALE state (Idle, Scanning, Incoming, Linked), 2G or 3G, scanning or held, EMCON, radios, receivers and errors. Same scrub rule.

@@ -19,6 +19,7 @@ export async function start() {
     since: new Date().toISOString() }
   const stub = {
     state: 'Idle', frames,
+    help: { status: 'answered', thread: 'topic-1', lines: ['Ready [Guide p. 1]'] },
     close() {
       for (const client of ws.clients) client.terminate()
       ws.close()
@@ -52,7 +53,7 @@ export async function start() {
         stub.state = 'Idle'
         return { released: true }
       case 'settings_list': return { settings: [{ label: 'Mode', value: 'Test' }] }
-      case 'help_ask': return { status: 'answered', lines: ['Ready'] }
+      case 'help_ask': return stub.help
       case 'ale_call_cancel':
         if (req.prepare_id !== prepared?.id) return { ok: false }
         prepared = null
