@@ -431,32 +431,42 @@ void test_calls(const std::filesystem::path& dir) {
                 [&](const std::string& line) { return host.handle(line); }, request), reply));
             return reply.obj;
         };
-        const auto prepare = R"({"cmd":"ale_call_prepare","service":"testsvc","to":"TESTADDR","channel":"TESTCH","amd":"PCALE TEST"})";
+        const std::string prepare = R"({"cmd":"ale_call_prepare","service":"testsvc","to":"TESTADDR","channel":"TESTCH")";
+        const auto plain = prepare + "}";
+        const auto with_amd = prepare + R"(,"amd":"PCALE TEST"})";
         CHECK(send(R"({"cmd":"emcon"})").at("emcon").b);
-        CHECK(!send(prepare).at("ok").b);
+        CHECK(!send(with_amd).at("ok").b);
         CHECK(!send(R"({"cmd":"emcon","on":"off"})").at("emcon").b);
         test_refused(send);
-        auto id = send(prepare).at("prepare_id").s;
+        const auto invalid = send(prepare + R"(,"amd":"lowercase"})");
+        CHECK(!invalid.at("ok").b && invalid.at("error").s.find("amd") != std::string::npos);
+        const auto id = send(with_amd).at("prepare_id").s;
         CHECK(send(R"({"cmd":"ale_call_cancel","prepare_id":")" + id + R"("})").at("dropped").b);
-        id = send(prepare).at("prepare_id").s;
-        const auto confirm = R"({"cmd":"ale_call_confirm","prepare_id":")" + id + R"(")";
-        std::this_thread::sleep_for(std::chrono::milliseconds(550));
-        CHECK(!send(confirm + "}").at("ok").b);
-        CHECK(!send(confirm + R"(,"confirm":"N"})").at("ok").b);
-        const auto yes = confirm + R"(,"confirm":"Y"})";
-        CHECK(send(R"({"cmd":"emcon","on":"on"})").at("emcon").b);
-        CHECK(!send(yes).at("ok").b);
-        CHECK(!send(R"({"cmd":"emcon","on":"off"})").at("emcon").b);
-        CHECK(send(yes).at("claim").s == "C-1");
-        CHECK(send(R"({"cmd":"ale_calls"})").at("calls").arr.at(0).obj.at("claim").s == "C-1");
-        CHECK(send(R"({"cmd":"ale_call_release","claim":"C-1"})").at("released").b);
+        for (const auto& request : {plain, with_amd}) {
+            const auto prepared = send(request);
+            CHECK(prepared.at("ok").b);
+            const auto confirm = R"({"cmd":"ale_call_confirm","prepare_id":")" + prepared.at("prepare_id").s + R"(")";
+            std::this_thread::sleep_for(std::chrono::milliseconds(550));
+            CHECK(!send(confirm + "}").at("ok").b);
+            CHECK(!send(confirm + R"(,"confirm":"N"})").at("ok").b);
+            const auto yes = confirm + R"(,"confirm":"Y"})";
+            CHECK(send(R"({"cmd":"emcon","on":"on"})").at("emcon").b);
+            CHECK(!send(yes).at("ok").b);
+            CHECK(!send(R"({"cmd":"emcon","on":"off"})").at("emcon").b);
+            CHECK(send(yes).at("claim").s == "C-1");
+            CHECK(send(R"({"cmd":"ale_calls"})").at("calls").arr.at(0).obj.at("claim").s == "C-1");
+            CHECK(send(R"({"cmd":"ale_call_release","claim":"C-1"})").at("released").b);
+        }
     }
     for (const auto& line : lines) std::cout << "Fake controller received " << line << '\n';
     const std::string status = R"({"cmd":"status"})";
+    const std::string release = R"({"cmd":"release","claim":"C-1"})";
+    const std::string claim = R"({"cmd":"claim","owner":"core","service":"testsvc","kind":"operator",)"
+                              R"("to":"TESTADDR","channel":"TESTCH","confirmed":true)";
     const std::vector<std::string> expected = {
-        status, status,
-        R"({"cmd":"claim","owner":"core","service":"testsvc","kind":"operator","to":"TESTADDR","channel":"TESTCH"})",
-        status, R"({"cmd":"release","claim":"C-1"})"
+        status,  // cancelled preparation
+        status, claim + "}", status, release,
+        status, claim + R"(,"amd":"PCALE TEST"})", status, release
     };
     CHECK(lines == expected);
 }
