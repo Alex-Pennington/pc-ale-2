@@ -48,20 +48,59 @@ class FakeStation:
 
 
 class ExerciseTest(unittest.TestCase):
-    def run_call(self, caller, status, heard=True):
+    def run_call(self, caller, status, heard=True, rlsu=False):
         answerer = FakeStation(heard=heard)
         output = io.StringIO()
         argv = ["p4.py", "--station-file-caller", "a", "--station-file-answerer", "b",
                 "alpha", "bravo", "svc", "dest", "chan"]
-        with patch.object(p4, "Station", side_effect=[caller, answerer]), \
+        if rlsu:
+            argv.insert(1, "--rlsu")
+        with patch.object(p4, "Station", side_effect=[caller, answerer]) as station, \
                 patch.object(p4.sys, "argv", argv), patch.object(p4.os, "chdir"), \
                 patch.object(p4.time, "sleep"), patch.object(p4.signal, "alarm"), \
                 contextlib.redirect_stdout(output):
             result = p4.main()
         summary = output.getvalue().strip()
         self.assertEqual(result, status, summary)
+        if rlsu:
+            station.assert_called_once()
+            self.assertEqual(station.call_args.args[0], "alpha")
+            self.assertIn("answerer not checked (RLSU, greybeard-ale #240)", summary)
         self.assertEqual(caller.commands[-1], ("emcon", {"on": "on"}))
         return summary
+
+    def test_rlsu_linked(self):
+        caller = FakeStation("calling", "linked")
+        summary = self.run_call(caller, 0, rlsu=True)
+        self.assertEqual(caller.commands[-2], ("ale_call_release", {"claim": "C"}))
+        self.assertRegex(summary, r"linked.*released.*EMCON on.*PASS")
+
+    def test_rlsu_failed(self):
+        caller = FakeStation("failed")
+        summary = self.run_call(caller, 1, rlsu=True)
+        self.assertIn("FAIL claim failed: no response (2 calls)", summary)
+        self.assertNotIn("ale_call_release", dict(caller.commands))
+
+    def test_rlsu_teardown_preserves_failure(self):
+        @contextlib.contextmanager
+        def connected(config):
+            yield caller
+            raise RuntimeError("stop failed")
+
+        caller = FakeStation("failed")
+        caller.connected = connected
+        summary = self.run_call(caller, 1, rlsu=True)
+        self.assertRegex(summary, r"EMCON on.*teardown error: stop failed.*FAIL claim failed")
+
+    def test_rlsu_refuses_amd(self):
+        argv = ["p4.py", "--rlsu", "--station-file-caller", "a", "--station-file-answerer",
+                "b", "alpha", "bravo", "svc", "dest", "chan", "message"]
+        with patch.object(p4.sys, "argv", argv), patch.object(p4, "Station") as station, \
+                contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as exit:
+            p4.main()
+        self.assertEqual(exit.exception.code, 2)
+        self.assertIn("--rlsu does not support AMD", errors.getvalue())
+        station.assert_not_called()
 
     def test_failed(self):
         caller = FakeStation("failed")

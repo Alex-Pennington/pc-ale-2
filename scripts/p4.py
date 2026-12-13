@@ -178,7 +178,7 @@ def monitor(caller, answerer, claim, args, baseline, report, last):
                 report("linked")
             elif state not in ACTIVE_STATES:
                 raise RuntimeError(f"claim {state}" + (f": {why}" if why else ""))
-        if not heard:
+        if answerer is not None and not heard:
             for row in answerer.ask("word_feed").get("transmissions", []):
                 if (row["start"] not in baseline and args.address in row["called"]
                         and row.get("kind", "call") == "call"
@@ -187,8 +187,10 @@ def monitor(caller, answerer, claim, args, baseline, report, last):
                     heard = True
                     report("answerer received call" + (" and AMD" if args.amd else ""))
                     break
-        if args.dry_run or (linked and heard):
+        if args.dry_run or (linked and (answerer is None or heard)):
             return
+    if answerer is None:
+        raise TimeoutError(f"poll timeout (linked={linked})")
     raise TimeoutError(f"poll timeout (linked={linked}, heard={heard})")
 
 
@@ -209,7 +211,9 @@ def exercise(caller, answerer, args, report):
     claim = failure = None
     last = {}
     try:
-        baseline = {row["start"] for row in answerer.ask("word_feed").get("transmissions", [])}
+        baseline = set()
+        if answerer is not None:
+            baseline = {row["start"] for row in answerer.ask("word_feed").get("transmissions", [])}
         if caller.ask("emcon", on="off").get("emcon", not args.dry_run) is not False:
             raise RuntimeError("EMCON still on")
         fields = dict(service=args.service, to=args.address, channel=args.channel)
@@ -262,12 +266,16 @@ def exercise(caller, answerer, args, report):
 def main():
     parser = argparse.ArgumentParser(prog="p4-two-station.sh", description="Dummy loads only")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--rlsu", action="store_true",
+                        help="check only the caller for a fixed-channel 3G call (no AMD)")
     for role in ("caller", "answerer"):
         parser.add_argument("--station-file-" + role, type=Path, required=True)
     for name in ("caller", "answerer", "service", "address", "channel"):
         parser.add_argument(name)
     parser.add_argument("amd", nargs="?")
     args = parser.parse_args()
+    if args.rlsu and args.amd is not None:
+        parser.error("--rlsu does not support AMD")
     for host in (args.caller, args.answerer):
         if not re.fullmatch(r"[\w][\w.@-]*", host):
             parser.error("use an SSH host name or alias")
@@ -278,26 +286,34 @@ def main():
     os.chdir(ROOT)
     directory = time.strftime("pcale-p4-%Y%m%d-%H%M%S", time.gmtime())
     caller = Station(args.caller, directory, args.dry_run)
-    answerer = Station(args.answerer, directory, args.dry_run)
     start = time.monotonic()
     events = []
 
     def report(event):
         events.append(f"{time.monotonic() - start:.2f}s {event}")
 
-    try:
-        with caller.connected(args.station_file_caller), answerer.connected(args.station_file_answerer):
-            report("ready")
-            exercise(caller, answerer, args, report)
-    except (Exception, KeyboardInterrupt) as exc:
-        report(f"FAIL {exc}")
-        return 1
+    if args.rlsu:
+        report("answerer not checked (RLSU, greybeard-ale #240)")
+        peer = contextlib.nullcontext()
     else:
-        report("PASS")
-    finally:
-        if not args.dry_run:
-            print(" | ".join(events))
-    return 0
+        peer = Station(args.answerer, directory, args.dry_run).connected(args.station_file_answerer)
+    failure = None
+    try:
+        with caller.connected(args.station_file_caller), peer as answerer:
+            report("ready")
+            try:
+                exercise(caller, answerer, args, report)
+            except (Exception, KeyboardInterrupt) as exc:
+                failure = exc
+    except (Exception, KeyboardInterrupt) as exc:
+        if failure is None:
+            failure = exc
+        else:
+            report(f"teardown error: {exc}")
+    report("PASS" if failure is None else f"FAIL {failure}")
+    if not args.dry_run:
+        print(" | ".join(events))
+    return int(failure is not None)
 
 
 def interrupt(signum, frame):
