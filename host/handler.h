@@ -16,7 +16,6 @@ public:
     pna::LinkMonitor* link_monitor() const override { return monitor_.get(); }
     pna::GaleKey* gale_key() const override { return nullptr; }
     const std::string& station() const override { return call_; }
-    bool emcon() override { return true; }
     void note(const std::string&) override {}
 
 private:
