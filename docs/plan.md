@@ -31,7 +31,7 @@ So leaving out the core means building a small replacement: an **ALE host** that
 
 | Layer | What runs | Source |
 |---|---|---|
-| Modem core | ale-scan, ale-link, ale3g, gale-rx, gale-key (the one keying service), ldg_tuner, gps_pps, wwv_timecode, lqa_db, health | greybeard-ale, pinned submodule, never edited here |
+| Modem core | ale-scan, ale-link, ale3g, gale-rx, gale-key (the one keying service), ldg_tuner, gps_pps, wwv_timecode, lqa_db, health | greybeard-ale-public, pinned submodule, never edited here |
 | ALE host (**new**) | one headless program on 127.0.0.1:4101: serves the screen, forwards scanner and link orders, owns the y-dialog grants for keying, keeps the heard list and call log | carved from appliance-core's ALE, key, tuner, steps, audio and guide code |
 | Screen | PC-ALE layout (concept) built on gale-web's kiosk, keys, offline build and test ids | pcale-ui-concept + gale-web |
 | Box | the factory image, kiosk on tty1, no login, no setup on the unit | greybeard-ale `image/`, `deploy/`, kiosk scripts |
@@ -52,7 +52,7 @@ So leaving out the core means building a small replacement: an **ALE host** that
 | gale-web build guards (offline check, CSP, testid, Playwright walk) | `apps/gale-web` | keep whole |
 
 
-## 5a. Modem core: greybeard-ale, pinned (Alex, 2026-12-12)
+## 5a. Modem core: greybeard-ale-public, pinned (Alex, 2026-12-12; 2026-12-13)
 
 Rules from you:
 - Every modem core is a git submodule pinned to a commit in the build.
@@ -61,7 +61,7 @@ Rules from you:
 - We never write modem code. A modem problem becomes an issue on the core's repo, and we move the pin when a fix lands there and passes our tests.
 
 What this means for PC-ALE 2.0:
-- PC-ALE 2.0 lives in its own repo. greybeard-ale is a pinned submodule in it. Nothing in this project edits greybeard-ale.
+- PC-ALE 2.0 lives in its own repo. greybeard-ale-public is a pinned submodule in it. Nothing in this project edits greybeard-ale or greybeard-ale-public.
 - greybeard-ale's own third-party cores (openALE, m110-modem, m110b-appc) are greybeard-ale's business. The public snapshot copies them into `third_party` with no `.gitmodules` (read, 4a58ad9). Whether to pin them inside greybeard-ale is a greybeard-ale issue, not PC-ALE work.
 - The ALE signaling in greybeard-ale (`src/ale3g_*`, the 8-FSK pieces of `src/ale_link.h`) is part of the modem core and stays there (Alex, 2026-12-12).
 - gale-web also sits inside greybeard-ale (`apps/gale-web`). The PC-ALE screen is a copy in the PC-ALE repo, built against the pinned gale-web code (Inference: the cleanest way to change the screen without writing into the core repo; see D2).
@@ -109,7 +109,7 @@ What exists today (read, phoenix_nest_mars d21223e):
 For PC-ALE:
 - The ALE host answers `help_ask` with the same request and reply fields, so the gale-web Ask screen carries over unchanged (Inference).
 - The facts change. The core sends services, emcon, radios, receivers and errors. PC-ALE has no services, so it sends instead: the ALE state (Idle, Scanning, Incoming, Linked), 2G or 3G, scanning or held, EMCON, radios, receivers and errors. Same scrub rule.
-- The runner reads the PC-ALE repo and the pinned greybeard-ale, not phoenix_nest_mars. Which repos it reads is set on the runner's command line (`--add-dir`, per mars-helpdesk notes); a PC-ALE runner profile is a greybeard-guide-agent issue, not PC-ALE code.
+- The runner reads the PC-ALE repo and the pinned greybeard-ale-public, not phoenix_nest_mars. Which repos it reads is set on the runner's command line (`--add-dir`, per mars-helpdesk notes); a PC-ALE runner profile is a greybeard-guide-agent issue, not PC-ALE code.
 - Ask never keys and never changes the station; a suggestion it drafts waits for you (same rule as #167).
 
 ## 7. The screen
@@ -148,13 +148,13 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 
 | Stage | Work | Done when |
 |---|---|---|
-| P0a | New PC-ALE repo with greybeard-ale as a pinned submodule; build greybeard-ale from the pin | build passes, `git submodule status` shows the pin |
+| P0a | New PC-ALE repo with greybeard-ale-public as a pinned submodule; build greybeard-ale-public from the pin | build passes, `git submodule status` shows the pin |
 | P0 | Map the carve: list every `core.h` dependency of the files in section 5's carve row | a written list, measured from the code |
 | P1 | ALE host skeleton: serves a built screen on 4101, answers `status`, refuses everything else | T0 unit tests pass |
 | P2 | Read side: scanner, heard, words, channels, health, guide from the station file and the radio programs | gale-web's stub tests for those commands pass against the real host on the T1 stand |
 | P3 | PC-ALE screen: concept layout on the gale-web base, message screens removed | Playwright walk of Idle, Scanning, Incoming, Linked passes on T1 |
 | P4 | Calls: place, answer, end; AMD send and receive; y dialogs through gale-key | two-station 2G call with AMD into dummy loads, scripted |
-| P4a | Ask (#167): `help_ask` on the ALE host, PC-ALE facts, GUIDE Ask screen, runner profile reading pc-ale-2 + greybeard-ale | one scripted question on T1 gets an `answered` reply with cited lines; runner down gives `not-reachable` |
+| P4a | Ask (#167): `help_ask` on the ALE host, PC-ALE facts, GUIDE Ask screen, runner profile reading pc-ale-2 + greybeard-ale-public | one scripted question on T1 gets an `answered` reply with cited lines; runner down gives `not-reachable` |
 | P5 | 3G single-channel call | same, 3G |
 | P6 | Box: image builds with only these units; kiosk on tty1; power-cut and clock rules from `docs/terminal-plan.md` section 2 | QEMU image test and one real unit boot to the screen with no input |
 | P7 | Your evaluation (T3) | your word |
@@ -163,7 +163,7 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 
 | # | Question | My pick |
 |---|---|---|
-| D1 | Repo name for PC-ALE 2.0 and whether it is public from the start | Settled that it is its own repo with greybeard-ale pinned (your rule). Name and public or private are yours |
+| D1 | Repo name for PC-ALE 2.0 and whether it is public from the start | Settled that it is its own repo with greybeard-ale-public pinned (your rule). Name and public or private are yours |
 | D2 | Screen: fork gale-web and restyle, or build fresh from the concept | Fork gale-web; it already has the kiosk, keys, offline check and tests |
 | D3 | AMD as a standalone send (a call that carries only AMD) | Yes, through the y dialog |
 | D4 | What "linked" gives the operator in v1 | Analog SSB voice on the headset; the box hands the channel over and keeps the link timer |
