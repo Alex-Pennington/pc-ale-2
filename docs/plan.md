@@ -33,7 +33,7 @@ So leaving out the core means building a small replacement: an **ALE host** that
 |---|---|---|
 | Modem core | ale-scan, ale-link, ale3g, gale-rx, gale-key (the one keying service), ldg_tuner, gps_pps, wwv_timecode, lqa_db, health | greybeard-ale-public, pinned submodule, never edited here |
 | ALE host (**new**) | one headless program on 127.0.0.1:4101: serves the screen, forwards scanner and link orders, owns the y-dialog grants for keying, keeps the heard list and call log | phoenix_nest_mars, pinned submodule on feat/ale-core-split: appliance-core's ALE, key, tuner, steps, audio and guide code as the ALE-only library `pna_ale` (planned), used unedited |
-| Screen | PC-ALE layout (concept) built on gale-web's kiosk, keys, offline build and test ids | pcale-ui-concept + gale-web |
+| Screen | New PC-ALE screen from the concept layout | pcale-ui-concept, new code in pc-ale-2 |
 | Box | the factory image, kiosk on tty1, no login, no setup on the unit | greybeard-ale `image/`, `deploy/`, kiosk scripts |
 
 ## 5. Keep, use, drop
@@ -47,9 +47,9 @@ So leaving out the core means building a small replacement: an **ALE host** that
 | api_server, json, config, first_start, channels, api_ale, api_key, gale_key, link_monitor, api_steps, api_audio, guide | appliance-core `src/` | use from the pinned phoenix_nest_mars as `pna_ale`, which feat/ale-core-split splits out of the messaging core (Alex, 2026-12-13). Changes they need go to phoenix_nest_mars as issues or PRs |
 | core.cpp message store, compose, acp126/127/201, bbs, forms, net, route, records, bundle, parts, codress, received, mars_import, cipher_slot, crypto, keys, digest | appliance-core `src/` | not built: pc-ale-2 links only `pna_ale` |
 | stations/draws-pi (Pi + DRAWS hat setup) | phoenix_nest_mars | keep for the Pi build |
-| gale-web screens: msg, compose, bbs, forms, net, chat, duty | `apps/gale-web/src/screens` | drop |
-| gale-web screens: main, channels, keys, guide, setup, station, decode, check | same | keep and restyle |
-| gale-web build guards (offline check, CSP, testid, Playwright walk) | `apps/gale-web` | keep whole |
+| gale-web screens: msg, compose, bbs, forms, net, chat, duty | `apps/gale-web/src/screens` | leave out these screens and their code |
+| gale-web screens: main, channels, keys, guide, setup, station, decode, check | same | write the PC-ALE screen new in pc-ale-2 without gale-web code |
+| gale-web build guards (offline build check, CSP, test ids, Playwright walk) | `apps/gale-web` | the new screen meets the same requirements with its own code |
 
 
 ## 5a. Modem core: greybeard-ale-public, pinned (Alex, 2026-12-12; 2026-12-13)
@@ -64,7 +64,7 @@ What this means for PC-ALE 2.0:
 - PC-ALE 2.0 lives in its own repo. greybeard-ale-public is a pinned submodule in it. Nothing in this project edits greybeard-ale or greybeard-ale-public.
 - greybeard-ale's own third-party cores (openALE, m110-modem, m110b-appc) are greybeard-ale's business. The public snapshot copies them into `third_party` with no `.gitmodules` (read, 4a58ad9). Whether to pin them inside greybeard-ale is a greybeard-ale issue, not PC-ALE work.
 - The ALE signaling in greybeard-ale (`src/ale3g_*`, the 8-FSK pieces of `src/ale_link.h`) is part of the modem core and stays there (Alex, 2026-12-12).
-- gale-web also sits inside greybeard-ale (`apps/gale-web`). The PC-ALE screen is a copy in the PC-ALE repo, built against the pinned gale-web code (Inference: the cleanest way to change the screen without writing into the core repo; see D2).
+- gale-web also sits inside greybeard-ale (`apps/gale-web`). We write the PC-ALE screen new in pc-ale-2 from pcale-ui-concept, using the same core commands and no gale-web code (Alex, 2026-12-13).
 - The ALE host is new PC-ALE code. It talks to greybeard-ale's programs only through their existing sockets, logs and command lines.
 
 Things PC-ALE needs from the modem core become issues on greybeard-ale, not our code:
@@ -94,7 +94,7 @@ Taken from the core's command list (read: core-api.json). Everything not listed 
 | Ask (#167) | `help_ask {question, screen, thread?, choice?}`, same contract as the core's (section 6a) |
 | AMD | **new**: `amd_send {to, text}` through a y dialog. ale-link already carries AMD in a call (read: `src/ale_link.h:6`); no core command sends one alone today (Inference from the command list) |
 
-Keeping the same names and reply fields means gale-web's `core/` client code and its stub tests carry over with only deletions (Inference).
+The command names and reply fields stay the same.
 
 ## 6a. Ask: the #167 help agent (Alex, 2026-12-12)
 
@@ -107,7 +107,7 @@ What exists today (read, phoenix_nest_mars d21223e):
 - The core has a GUIDE-ASK page merged on feat/appliance-core (d21223e, "the GUIDE-ASK page for Ask (#167)").
 
 For PC-ALE:
-- The ALE host answers `help_ask` with the same request and reply fields, so the gale-web Ask screen carries over unchanged (Inference).
+- The ALE host answers `help_ask` with the same request and reply fields. The new screen has its own Ask page that uses those fields.
 - The facts change. The core sends services, emcon, radios, receivers and errors. PC-ALE has no services, so it sends instead: the ALE state (Idle, Scanning, Incoming, Linked), 2G or 3G, scanning or held, EMCON, radios, receivers and errors. Same scrub rule.
 - The runner reads the PC-ALE repo and the pinned greybeard-ale-public, not phoenix_nest_mars. Which repos it reads is set on the runner's command line (`--add-dir`, per mars-helpdesk notes); a PC-ALE runner profile is a greybeard-guide-agent issue, not PC-ALE code.
 - Ask never keys and never changes the station; a suggestion it drafts waits for you (same rule as #167).
@@ -152,7 +152,7 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 | P0 | Build `pna_ale` from the pinned phoenix_nest_mars; move the pin to the branch the split PR merges into when it merges | build passes, `git submodule status` shows the pin |
 | P1 | ALE host skeleton: serves a built screen on 4101, answers `status`, refuses everything else | T0 unit tests pass |
 | P2 | Read side: scanner, heard, words, channels, health, guide from the station file and the radio programs | gale-web's stub tests for those commands pass against the real host on the T1 stand |
-| P3 | PC-ALE screen: concept layout on the gale-web base, message screens removed | Playwright walk of Idle, Scanning, Incoming, Linked passes on T1 |
+| P3 | New PC-ALE screen from the concept layout | Playwright walk of Idle, Scanning, Incoming, Linked passes on T1 |
 | P4 | Calls: place, answer, end; AMD send and receive; y dialogs through gale-key | two-station 2G call with AMD into dummy loads, scripted |
 | P4a | Ask (#167): `help_ask` on the ALE host, PC-ALE facts, GUIDE Ask screen, runner profile reading pc-ale-2 + greybeard-ale-public | one scripted question on T1 gets an `answered` reply with cited lines; runner down gives `not-reachable` |
 | P5 | 3G single-channel call | same, 3G |
@@ -164,7 +164,7 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 | # | Question | My pick |
 |---|---|---|
 | D1 | Repo name for PC-ALE 2.0 and whether it is public from the start | Settled that it is its own repo with greybeard-ale-public pinned (your rule). Name and public or private are yours |
-| D2 | Screen: fork gale-web and restyle, or build fresh from the concept | Fork gale-web; it already has the kiosk, keys, offline check and tests |
+| D2 | Screen: fork gale-web and restyle, or build fresh from the concept | Settled (Alex, 2026-12-13). “Write it new in pc-ale-2” from pcale-ui-concept, with the same core commands and no gale-web code |
 | D3 | AMD as a standalone send (a call that carries only AMD) | Yes, through the y dialog |
 | D4 | What "linked" gives the operator in v1 | Analog SSB voice on the headset; the box hands the channel over and keeps the link timer |
 | D5 | 3G in v1 | Yes; stage 6 work is done |
