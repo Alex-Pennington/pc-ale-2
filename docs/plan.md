@@ -44,7 +44,7 @@ So leaving out the core means building a small replacement: an **ALE host** that
 | openALE receive path, m110 modem | `third_party/` | keep openALE. Keep m110 only if D6 says data or digital voice is in v1 |
 | gale-key, gale-rx, ldg_tuner, gps_pps, wwv_timecode, lqa_db, ale_health, cat_guard, station_devices | greybeard-ale `tools/` | keep |
 | s5066-node, s5066-channel, SIS | greybeard-ale `src/` | drop (5066 sits under messaging) |
-| api_server, json, config, first_start, channels, api_ale, api_key, gale_key, link_monitor, api_steps, api_audio, guide | appliance-core `src/` | use from the pinned phoenix_nest_mars as `pna_ale`, which feat/ale-core-split splits out of the messaging core (Alex, 2026-12-13). Changes they need go to phoenix_nest_mars as issues or PRs |
+| api_server, json, config, first_start, channels, api_ale, api_key, gale_key, link_monitor, api_steps, api_audio, guide | appliance-core `src/` | use from the pinned phoenix_nest_mars as `pna_ale`, which feat/ale-core-split splits out of the messaging core (Alex, 2026-12-13). PR #58 keeps api_server and the station-identity and forms parts of first_start and guide in pna_core; pna_ale serves its commands through AleApi and LineServer. Changes they need go to phoenix_nest_mars as issues or PRs |
 | core.cpp message store, compose, acp126/127/201, bbs, forms, net, route, records, bundle, parts, codress, received, mars_import, cipher_slot, crypto, keys, digest | appliance-core `src/` | not built: pc-ale-2 links only `pna_ale` |
 | stations/draws-pi (Pi + DRAWS hat setup) | phoenix_nest_mars | keep for the Pi build |
 | gale-web screens: msg, compose, bbs, forms, net, chat, duty | `apps/gale-web/src/screens` | leave out these screens and their code |
