@@ -194,7 +194,7 @@ ui.settings.onclick = async () => {
 }
 ui.help.onclick = () => {
   ui.heading.textContent = 'Help'
-  ui.details.textContent = 'Use ↑ ↓ to select a contact. M opens message entry. Esc leaves it. Answer calls back on the heard channel. Decline dismisses this alert locally.'
+  ui.details.textContent = 'Use ↑ ↓ to select a contact. M opens message entry. Esc leaves it. Answer calls back on the heard channel. Decline dismisses this alert locally.\nIn the lineage of PC-ALE by Charles Brain, G4GUO, and Steve Hajducek, N2CKH.'
   ui.ask.hidden = false
   ui.info.showModal()
   ui.question.focus()
