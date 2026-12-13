@@ -16,5 +16,8 @@ target_link_libraries(pcale-host PRIVATE pna_ale)
 
 add_executable(test_host test/test_host.cpp handler.cpp)
 target_link_libraries(test_host PRIVATE pna_ale)
-add_test(NAME host_t0 COMMAND test_host "${SCREEN_DIR}")
+add_test(NAME host_t0 COMMAND test_host "${SCREEN_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/test/station.conf")
 set_tests_properties(host_t0 PROPERTIES TIMEOUT 15)
+
+add_test(NAME station_startup_errors COMMAND ${CMAKE_COMMAND}
+    -DHOST=$<TARGET_FILE:pcale-host> -P "${CMAKE_CURRENT_SOURCE_DIR}/test/startup.cmake")
