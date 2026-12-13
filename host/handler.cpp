@@ -5,6 +5,7 @@
 #include "json.h"
 #include "settings.h"
 #include "station_view.h"
+#include "store_mode.h"
 
 #include <algorithm>
 #include <charconv>
@@ -55,7 +56,8 @@ pcale::Host::Host(const std::string& path) {
 
 std::string pcale::Host::handle(const std::string& line) {
     std::map<std::string, std::string> request;
-    const auto cmd = pna::parse_flat_object(line, request) ? request["cmd"] : "";
+    if (!pna::parse_flat_object(line, request)) request.clear();
+    const auto& cmd = request["cmd"];
 
     // AleApi also handles writes and transmit commands. Admit only P2 reads.
     static constexpr std::string_view reads[] = {
@@ -65,13 +67,12 @@ std::string pcale::Host::handle(const std::string& line) {
         "keying_settings", "guide_get", "guide_list", "guide_page_get", "guide_help",
         "guide_start", "help_ask"
     };
-    if (std::find(std::begin(reads), std::end(reads), cmd) == std::end(reads))
-        return R"({"ok":false,"error":"not in PC-ALE","store_mode":"real"})";
+    if (std::find(std::begin(reads), std::end(reads), cmd) != std::end(reads))
+        return pna::AleApi::handle(*this, line);
 
-    auto reply = pna::AleApi::handle(*this, line);
-    // gale-web requires the store mode on status. In the full core the
-    // API server adds this envelope field after AleApi returns.
-    if (cmd == "status" && !reply.empty() && reply.back() == '}')
-        reply.insert(reply.size() - 1, R"(,"store_mode":"real")");
-    return reply;
+    const auto& expected = request["expect_store"];
+    if (expected == "training") return pna::store_mismatch_reply(expected, "real");
+    if (!expected.empty() && expected != "real")
+        return pna::with_store_mode(R"({"ok":false,"error":"expect_store is real or training"})", "real");
+    return pna::with_store_mode(R"({"ok":false,"error":"not in PC-ALE"})", "real");
 }
