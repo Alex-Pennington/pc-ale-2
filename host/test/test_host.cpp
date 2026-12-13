@@ -3,7 +3,10 @@
 #include "net.h"
 #include "web_server.h"
 
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <sqlite3.h>
 #include <iostream>
 #include <iterator>
 #include <netinet/in.h>
@@ -48,6 +51,9 @@ void test_commands(const pna::WebServer::Handler& handle) {
     CHECK(setup.at("setup_needed").type == Type::Bool && !setup.at("setup_needed").b);
     CHECK(setup.at("next").type == Type::String);
 
+    const auto scanner = read(R"({"cmd":"scanner_status"})");
+    CHECK(!scanner.at("source").b && scanner.at("scanner").type == Type::Null);
+
     const auto settings = read(R"({"cmd":"settings_list"})");
     CHECK(settings.at("file").s == "operator-settings");
     CHECK(settings.at("records").is_array());
@@ -87,13 +93,94 @@ void test_commands(const pna::WebServer::Handler& handle) {
     CHECK(start.at("next").type == Type::String && start.at("next_title").type == Type::String);
     CHECK(start.at("page").obj.at("id").s == "START");
 
-    for (auto cmd : {"unknown", "ale_call_prepare", "scanner_status", "guide_page_put",
+    for (auto cmd : {"unknown", "channel_put", "channel_remove", "identity_set", "scanner_hold",
+                     "scanner_release", "scanner_record", "scanner_trim", "scanner_plan", "capture_audio",
+                     "tuner_status", "tuner_channel", "tuner_recall", "tuner_tune", "tuner_antenna",
+                     "tuner_set", "tuner_store", "tuner_bypass", "tuner_pre_tx", "tuner_post_tx",
+                     "key_prepare", "key_confirm", "key_cancel", "key_status", "ale_call_prepare",
+                     "ale_call_confirm", "ale_call_cancel", "ale_call_release", "ale_calls", "steps",
+                     "step_prepare", "step_confirm", "step_cancel", "guide_page_put",
                      "guide_page_reset", "settings_set", "setup_station"}) {
         const auto reply = dispatch(std::string(R"({"rid":"007","cmd":")") + cmd + R"("})");
         CHECK(reply.at("rid").type == Type::String && reply.at("rid").s == "007");
         CHECK(reply.at("ok").type == Type::Bool && !reply.at("ok").b);
         CHECK(reply.at("error").s == "not in PC-ALE");
     }
+}
+
+void test_station_reads() {
+    namespace fs = std::filesystem;
+    std::string pattern = (fs::temp_directory_path() / "ale-XXXXXX").string();
+    CHECK(mkdtemp(pattern.data()));
+    const fs::path dir(pattern);
+    struct Cleanup {
+        fs::path dir;
+        ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); }
+    } cleanup{dir};
+
+    // Entirely fake station, channel labels and heard data. No radio or real calls.
+    const auto conf = dir / "station.conf";
+    const auto plan = dir / "TEST1.channels";
+    const auto db = dir / "fake.sqlite";
+    std::ofstream(conf) << "station = TEST1\ndb-dir = " << pattern << "\ngale-dir = " << pattern
+                        << "\nlqa-db = " << db.string() << "\nwords = " << pattern << "/fake-words"
+                        << "\ncaptures = " << pattern << "/empty\n"
+                        << "link-socket = " << pattern << "/missing.sock\nlink-poll-ms = 500\n";
+    fs::create_directory(dir / "empty");
+    std::ofstream(plan) << "PNA CHANNEL PLAN 1\nFAKE-A|||TEST|fake\n";
+    sqlite3* lqa = nullptr;
+    CHECK(sqlite3_open(db.c_str(), &lqa) == SQLITE_OK);
+    CHECK(sqlite3_exec(lqa, "CREATE TABLE transmissions(caller TEXT, khz REAL, start REAL, end REAL, sinad_mean REAL);"
+                            "INSERT INTO transmissions VALUES('FAKE2', NULL, 1800000000, 1800000001, NULL);",
+                       nullptr, nullptr, nullptr) == SQLITE_OK);
+    CHECK(sqlite3_close(lqa) == SQLITE_OK);
+
+    pcale::Host host(conf.string());
+    auto read = [&](const std::string& cmd, bool ok = true) {
+        pna::JsonValue reply;
+        CHECK(pna::parse_json(host.handle(R"({"cmd":")" + cmd + R"("})"), reply));
+        CHECK(reply.obj.at("ok").type == Type::Bool && reply.obj.at("ok").b == ok);
+        return reply.obj;
+    };
+    for (auto cmd : {"channels_list", "channels_get_full"}) {
+        const auto reply = read(cmd);
+        CHECK(reply.at("record").obj.at("state").type == Type::String);
+        CHECK(reply.at("channels").arr.size() == 1);
+        const auto& row = reply.at("channels").arr.front().obj;
+        CHECK(row.at("name").s == "FAKE-A" && row.at("held").b);
+        CHECK(row.at("mode").type == Type::Null && row.at("use").s == "TEST");
+        if (std::string(cmd) == "channels_get_full") CHECK(reply.at("note").type == Type::String);
+    }
+    std::ofstream(plan) << "PNA CHANNEL PLAN 1\nFAKE-B|||EDIT|fake\n";
+    CHECK(read("channels_list").at("channels").arr.at(0).obj.at("name").s == "FAKE-A");
+    // No controller table to reload, but the local file must be read again.
+    CHECK(read("channels_reload", false).at("error").s.find("no station controller") != std::string::npos);
+    const auto edited = read("channels_list");
+    CHECK(edited.at("channels").arr.size() == 1);
+    CHECK(edited.at("channels").arr.at(0).obj.at("name").s == "FAKE-B");
+
+    CHECK(read("identity_get").at("identities").is_array());
+    const auto scanner = read("scanner_status");
+    CHECK(scanner.at("source").b && !scanner.at("reachable").b);
+    CHECK(scanner.at("view").s == "no scanner" && scanner.at("scanner").type == Type::Null);
+    const auto heard = read("heard_stations");
+    CHECK(heard.at("available").b && heard.at("source").s == "lqa");
+    CHECK(heard.at("stations").arr.size() == 1);
+    const auto& row = heard.at("stations").arr.front().obj;
+    CHECK(row.at("address").s == "FAKE2" && row.at("heard").n == 1);
+    const auto words = read("word_feed");
+    CHECK(!words.at("available").b && words.at("transmissions").is_array());
+    CHECK(words.at("incoming").type == Type::Null && words.at("last_word").type == Type::Null);
+    const auto rx = read("rx_log");
+    CHECK(!rx.at("available").b && rx.at("lines").is_array());
+    const auto receivers = read("receivers_status");
+    CHECK(receivers.at("receivers").is_array() && receivers.at("receivers_why").type == Type::String);
+    const auto captures = read("captures_list");
+    CHECK(captures.at("available").b && captures.at("captures").is_array());
+    const auto health = read("station_health");
+    CHECK(health.at("clock").is_object() && health.at("radio").is_object());
+    CHECK(health.at("sources").obj.at("words").s == pattern + "/fake-words");
+    CHECK(health.at("sources").obj.at("health").s == pattern + "/health.json");
 }
 
 uint16_t free_port() {
@@ -148,6 +235,7 @@ void test_server(const std::string& root, const pna::WebServer::Handler& handle)
 
 int main(int argc, char** argv) try {
     CHECK(argc == 3);
+    test_station_reads();
     pcale::Host host(argv[2]);
     auto handle = [&host](const std::string& line) { return host.handle(line); };
     test_commands(handle);
