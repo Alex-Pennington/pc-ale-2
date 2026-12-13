@@ -2,6 +2,7 @@
 #include "ale_api.h"
 #include "config.h"
 #include "frame.h"
+#include "help_ask.h"
 #include "json.h"
 #include "settings.h"
 #include "station_view.h"
@@ -106,8 +107,17 @@ std::string pcale::Host::handle(const std::string& line) {
         "guide_start", "help_ask", "emcon", "ale_calls",
         "ale_call_prepare", "ale_call_confirm", "ale_call_cancel", "ale_call_release"
     };
-    if (std::find(std::begin(allowed), std::end(allowed), cmd) != std::end(allowed))
-        return pna::AleApi::handle(*this, line);
+    if (std::find(std::begin(allowed), std::end(allowed), cmd) != std::end(allowed)) {
+        if (cmd != "help_ask" || !request.count("question")) return pna::AleApi::handle(*this, line);
+
+        // The core scrubs its station facts but passes operator text through.
+        request["question"] = pna::help::scrub(request["question"], 2000);
+        pna::JsonWriter safe;
+        safe.begin_object();
+        for (const auto& [name, value] : request) safe.field(name, value);
+        safe.end_object();
+        return pna::AleApi::handle(*this, safe.str());
+    }
 
     const auto& expected = request["expect_store"];
     if (expected == "training") return pna::store_mismatch_reply(expected, "real");

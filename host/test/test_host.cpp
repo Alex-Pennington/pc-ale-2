@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <sqlite3.h>
 #include <iostream>
 #include <iterator>
@@ -230,14 +231,19 @@ void test_station_reads(const std::filesystem::path& dir) {
     CHECK(health.at("sources").obj.at("health").s == pattern + "/health.json");
 }
 
-uint16_t free_port() {
-    int fd = pna::tcp_listen_local(0);
-    CHECK(fd >= 0);
+uint16_t listener_port(int fd) {
     sockaddr_in address{};
     socklen_t size = sizeof address;
     CHECK(getsockname(fd, reinterpret_cast<sockaddr*>(&address), &size) == 0);
-    pna::close_fd(fd);
     return ntohs(address.sin_port);
+}
+
+uint16_t free_port() {
+    int fd = pna::tcp_listen_local(0);
+    CHECK(fd >= 0);
+    const auto port = listener_port(fd);
+    pna::close_fd(fd);
+    return port;
 }
 
 std::string read_text_frame(int fd) {
@@ -367,6 +373,73 @@ struct FakeController {
     }
 };
 
+void test_ask(const std::filesystem::path& dir) {
+    int listener = pna::tcp_listen_local(0);
+    CHECK(listener >= 0);
+    const auto port = listener_port(listener);
+    const auto conf = dir / "ask.conf";
+    const auto path = (dir / "ask.sock").string();
+    // Configure a controller without starting the independent scan poller.
+    std::ofstream(conf) << "station = TEST1\ndb-dir = " << dir.string() << "\ngale-dir = " << dir.string()
+                        << "\ncontroller-socket = " << path << "\nhelp-unit = alpha-01\nhelp-runner = 127.0.0.1:"
+                        << port << "\nhelp-timeout-s = 1\n";
+    std::vector<std::string> lines;
+    {
+        FakeController controller(path, lines);
+        pcale::Host host(conf);
+        CHECK(host.gale_key());
+        auto ask = [&] {
+            pna::JsonValue reply;
+            CHECK(pna::parse_json(host.handle(
+                R"({"cmd":"help_ask","question":"Why 7.125 MHz for K1ABC?","screen":"{\"id\":\"main\",\"lines\":[\"Idle\"],\"elements\":[]}"})"),
+                reply));
+            CHECK(reply.obj.at("ok").b);
+            return reply.obj;
+        };
+
+        auto pending = std::async(std::launch::async, ask);
+        CHECK(pna::wait_readable(listener, 1500) == 1);
+        int client = accept(listener, nullptr, nullptr);
+        CHECK(client >= 0);
+        pna::close_fd(listener);
+        std::string request;
+        while (request.find("\r\n\r\n") == std::string::npos) CHECK(pna::read_some(client, request) > 0);
+        CHECK(request.rfind("POST /ask HTTP/1.1\r\n", 0) == 0);
+        const auto start = request.find("\r\n\r\n") + 4;
+        const std::string header = "Content-Length: ";
+        const auto pos = request.find(header);
+        CHECK(pos < start);
+        const auto length = std::stoul(request.substr(pos + header.size()));
+        while (request.size() < start + length) CHECK(pna::read_some(client, request) > 0);
+        const auto body = request.substr(start);
+        const std::string answer =
+            R"({"version":"1","question_id":"q-1","status":"answered","thread":"topic-1",)"
+            R"("lines":["Check the plan. [Guide p. 2]","Check the state. [Guide p. 3]"]})";
+        CHECK(pna::send_all(client, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                                    std::to_string(answer.size()) + "\r\nConnection: close\r\n\r\n" + answer));
+        pna::close_fd(client);
+        const auto reply = pending.get();
+        CHECK(reply.at("status").s == "answered");
+        CHECK(reply.at("thread").s == "topic-1");
+        const auto& cited = reply.at("lines").arr;
+        CHECK(cited.size() == 2 && cited[0].s == "Check the plan. [Guide p. 2]" &&
+              cited[1].s == "Check the state. [Guide p. 3]");
+        pna::JsonValue posted;
+        CHECK(pna::parse_json(body, posted));
+        CHECK(posted.obj.at("unit").s == "alpha-01");
+        CHECK(posted.obj.at("question").s == "Why [x] for [x]?");
+        CHECK(body.find("7.125") == std::string::npos && body.find("K1ABC") == std::string::npos);
+        std::cout << "Fake runner received " << body << '\n';
+
+        const auto before = std::chrono::steady_clock::now();
+        const auto down = ask();
+        CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(1));
+        CHECK(down.at("status").s == "not-reachable");
+        CHECK(down.at("lines").is_array() && down.at("lines").arr.empty());
+    }
+    CHECK(lines.empty());
+}
+
 void test_controller(const std::filesystem::path& dir, const std::string& root) {
     const auto conf = dir / "controller.conf";
     const auto socket_path = (dir / "ctrl.sock").string();
@@ -484,6 +557,7 @@ void test_stations(const std::string& root) {
     test_station_reads(dir);
     test_controller(dir, root);
     test_calls(dir);
+    test_ask(dir);
 }
 }
 

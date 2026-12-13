@@ -98,11 +98,44 @@ test('settings, help and local decline', async ({ page }) => {
   await page.keyboard.press('h')
   await page.getByTestId('question').fill('Status?')
   await page.keyboard.press('Enter')
-  await expect(page.getByTestId('reply')).toHaveText('Ready')
+  await expect(page.getByTestId('reply')).toHaveText('Ready [Guide p. 1]')
   await page.keyboard.press('Escape')
   stub.state = 'Incoming'
   await expect(page.getByTestId('state')).toHaveText('Incoming')
   await page.keyboard.press('d')
   await expect(page.getByTestId('state')).toHaveText('Idle')
+  expect(stub.frames.some(frame => frame.cmd.startsWith('ale_call_'))).toBe(false)
+})
+
+test('Ask sends a safe snapshot, continues a thread and shows cited lines', async ({ page }) => {
+  const ui = id => page.getByTestId(id)
+  const asks = () => stub.frames.filter(frame => frame.cmd === 'help_ask')
+  stub.state = 'Incoming'
+  await expect(ui('state')).toHaveText('Incoming')
+  stub.help = { status: 'answered', lines: ['Which control?'], thread: 'topic-1',
+    choices: [{ n: 1, label: 'Answer' }, { n: 2, label: 'Decline' }] }
+  await ui('help').click()
+  await ui('question').fill('What does it do?')
+  await ui('submit').click()
+  await expect(ui('reply')).toHaveText('Which control?')
+  const base = { cmd: 'help_ask', rid: expect.any(Number),
+    screen: JSON.stringify({ id: 'main', lines: ['Incoming'], elements: [] }) }
+  expect(asks()).toEqual([{ ...base, question: 'What does it do?' }])
+
+  stub.help = { status: 'answered', thread: 'topic-2',
+    lines: ['Dismisses the alert. [Guide p. 2]', 'Local only. [Guide p. 3]'] }
+  await ui('choices').getByRole('button', { name: '2. Decline' }).click()
+  await expect(ui('reply')).toHaveText(stub.help.lines.join('\n'))
+  await expect(ui('choices')).toBeEmpty()
+  expect(asks()[1]).toEqual({ ...base, question: 'Decline', thread: 'topic-1', choice: 2 })
+
+  stub.help = { status: 'not-reachable', lines: [] }
+  await ui('question').fill('Why?')
+  await page.keyboard.press('Enter')
+  await expect(ui('reply')).toHaveText('Help runner not reachable.')
+  expect(asks()[2]).toEqual({ ...base, question: 'Why?', thread: 'topic-2' })
+  stub.help = { status: 'refused', lines: [] }
+  await ui('submit').click()
+  await expect(ui('reply')).toHaveText('Question refused.')
   expect(stub.frames.some(frame => frame.cmd.startsWith('ale_call_'))).toBe(false)
 })
