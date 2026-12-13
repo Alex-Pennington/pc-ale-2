@@ -3,7 +3,10 @@
 #include "net.h"
 #include "web_server.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +15,9 @@
 #include <iterator>
 #include <netinet/in.h>
 #include <stdexcept>
+#include <sys/un.h>
+#include <thread>
+#include <vector>
 
 #define CHECK(expr) do { if (!(expr)) throw std::runtime_error(#expr); } while (false)
 
@@ -151,16 +157,9 @@ void test_commands(const pna::WebServer::Handler& handle) {
     }
 }
 
-void test_station_reads() {
+void test_station_reads(const std::filesystem::path& dir) {
     namespace fs = std::filesystem;
-    std::string pattern = (fs::temp_directory_path() / "ale-XXXXXX").string();
-    CHECK(mkdtemp(pattern.data()));
-    const fs::path dir(pattern);
-    struct Cleanup {
-        fs::path dir;
-        ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); }
-    } cleanup{dir};
-
+    const auto pattern = dir.string();
     // Entirely fake station, channel labels and heard data. No radio or real calls.
     const auto conf = dir / "station.conf";
     const auto plan = dir / "TEST1.channels";
@@ -264,6 +263,20 @@ std::string read_text_frame(int fd) {
     return buf.substr(header);
 }
 
+int connect_ws(uint16_t port) {
+    const std::string host = "Host: 127.0.0.1:" + std::to_string(port) + "\r\n";
+    int fd = pna::tcp_connect("127.0.0.1", port, 500);
+    CHECK(fd >= 0);
+    CHECK(pna::send_all(fd, "GET /ws HTTP/1.1\r\n" + host +
+        "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"));
+    std::string response;
+    while (response.find("\r\n\r\n") == std::string::npos)
+        CHECK(pna::read_some(fd, response) > 0);
+    CHECK(response.find("HTTP/1.1 101 ") == 0);
+    return fd;
+}
+
 void test_server(const std::string& root, const pna::WebServer::Handler& handle) {
     const auto port = free_port();
     pna::WebServer server(port, root, handle);
@@ -283,15 +296,7 @@ void test_server(const std::string& root, const pna::WebServer::Handler& handle)
     CHECK(response.find("HTTP/1.1 200 ") == 0);
     CHECK(response.substr(response.find("\r\n\r\n") + 4) == index);
 
-    fd = pna::tcp_connect("127.0.0.1", port, 500);
-    CHECK(fd >= 0);
-    CHECK(pna::send_all(fd, "GET /ws HTTP/1.1\r\n" + host +
-        "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
-        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"));
-    response.clear();
-    while (response.find("\r\n\r\n") == std::string::npos)
-        CHECK(pna::read_some(fd, response) > 0);
-    CHECK(response.find("HTTP/1.1 101 ") == 0);
+    fd = connect_ws(port);
     const std::string request = R"({"cmd":"status","rid":7})";
     CHECK(pna::send_all(fd, pna::web::make_client_frame(1, request)));
     const auto reply = read_text_frame(fd);
@@ -310,11 +315,115 @@ void test_server(const std::string& root, const pna::WebServer::Handler& handle)
     CHECK(refusal == pna::WebServer::dispatch(handle, large));
     pna::close_fd(fd);
 }
+
+constexpr auto scan_status = R"({"cmd":"scan_status"})";
+
+struct FakeController {
+    int listener = socket(AF_UNIX, SOCK_STREAM, 0);
+    std::atomic<bool> done{false};
+    std::thread worker;
+
+    FakeController(const std::string& path, std::vector<std::string>& lines) {
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        CHECK(listener >= 0 && path.size() < sizeof addr.sun_path);
+        std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+        CHECK(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+        CHECK(listen(listener, 8) == 0);
+        worker = std::thread([this, &lines] {
+            while (!done) {
+                if (pna::wait_readable(listener, 50) != 1) continue;
+                int fd = accept(listener, nullptr, nullptr);
+                if (fd < 0) continue;
+                std::string buf;
+                while (pna::read_some(fd, buf) > 0) {
+                    size_t end;
+                    while ((end = buf.find('\n')) != std::string::npos) {
+                        lines.push_back(buf.substr(0, end));
+                        buf.erase(0, end + 1);
+                        pna::send_all(fd, lines.back() == scan_status
+                            ? R"({"ok":true,"receivers":[{"reachable":true,"scanner":{"plan":"T0-controller"}}]})" "\n"
+                            : R"({"ok":false})" "\n");
+                    }
+                }
+                if (!buf.empty()) lines.push_back(buf);
+                pna::close_fd(fd);
+            }
+        });
+    }
+
+    ~FakeController() {
+        done = true;
+        worker.join();
+        pna::close_fd(listener);
+    }
+};
+
+void test_controller(const std::filesystem::path& dir, const std::string& root) {
+    const auto conf = dir / "controller.conf";
+    const auto socket_path = (dir / "ctrl.sock").string();
+    std::ofstream(conf) << "station = TEST1\ndb-dir = " << dir.string() << "\ngale-dir = " << dir.string()
+                        << "\nlink = controller\nlink-poll-ms = 200\nlink-socket = " << dir.string() << "/unused.sock\n";
+    std::string startup_error;
+    try {
+        pcale::Host missing(conf.string());
+    } catch (const std::runtime_error& e) {
+        startup_error = e.what();
+    }
+    CHECK(startup_error.find("link = controller requires controller-socket") != std::string::npos);
+    std::ofstream(conf, std::ios::app) << "controller-socket = " << socket_path << "\n";
+    std::vector<std::string> lines;
+    {
+        FakeController controller(socket_path, lines);
+        pcale::Host host(conf.string());
+        const auto port = free_port();
+        pna::WebServer server(port, root, [&host](const std::string& line) { return host.handle(line); });
+        CHECK(server.start());
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        int fd = connect_ws(port);
+        auto request = [&](const std::string& cmd) {
+            CHECK(pna::send_all(fd, pna::web::make_client_frame(1, R"({"cmd":")" + cmd + R"("})")));
+            pna::JsonValue reply;
+            CHECK(pna::parse_json(read_text_frame(fd), reply));
+            CHECK(reply.obj.at("ok").type == Type::Bool);
+            return reply.obj;
+        };
+        const auto status = request("scanner_status");
+        // source is a boolean. Only the fake controller knows this plan.
+        CHECK(status.at("ok").b && status.at("source").b && status.at("reachable").b);
+        CHECK(status.at("scanner").obj.at("plan").s == "T0-controller");
+        for (auto cmd : {"scanner_hold", "scanner_release", "scanner_record", "scanner_trim",
+                         "scanner_plan", "identity_set"}) {
+            const auto reply = request(cmd);
+            CHECK(!reply.at("ok").b && reply.at("error").s == "not in PC-ALE");
+        }
+        pna::close_fd(fd);
+    }
+    CHECK(lines.size() >= 4);
+    for (const auto& line : lines) {
+        std::cout << "Fake controller received " << line << '\n';
+        CHECK(line == scan_status);
+    }
+}
+
+void test_stations(const std::string& root) {
+    namespace fs = std::filesystem;
+    std::string pattern = (fs::temp_directory_path() / "ale-XXXXXX").string();
+    CHECK(mkdtemp(pattern.data()));
+    const fs::path dir(pattern);
+    struct Cleanup {
+        fs::path dir;
+        ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); }
+    } cleanup{dir};
+
+    test_station_reads(dir);
+    test_controller(dir, root);
+}
 }
 
 int main(int argc, char** argv) try {
     CHECK(argc == 3);
-    test_station_reads();
+    test_stations(argv[1]);
     pcale::Host host(argv[2]);
     auto handle = [&host](const std::string& line) { return host.handle(line); };
     test_commands(handle);
