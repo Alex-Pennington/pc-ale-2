@@ -165,13 +165,13 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 |---|---|---|
 | D1 | Repo name for PC-ALE 2.0 and whether it is public from the start | Settled that it is its own repo with greybeard-ale-public pinned (your rule). Name and public or private are yours |
 | D2 | Screen: fork gale-web and restyle, or build fresh from the concept | Settled (Alex, 2026-12-13). “Write it new in pc-ale-2” from pcale-ui-concept, with the same core commands and no gale-web code |
-| D3 | AMD as a standalone send (a call that carries only AMD) | Yes, through the y dialog |
-| D4 | What "linked" gives the operator in v1 | Analog SSB voice on the headset; the box hands the channel over and keeps the link timer |
-| D5 | 3G in v1 | Yes; stage 6 work is done |
-| D6 | Data modem and digital voice in v1 | Out of v1; add later as a separate panel |
-| D7 | Waterfall | Text screen first; waterfall when ale-scan gives a spectrum feed |
-| D8 | Hardware | The current supported devices (Pi with DRAWS, x86 like Gangleri) |
-| D9 | Name on the screen | "PC-ALE 2.0". The lineage credit to Charles Brain and Steve Hajducek is still held for Steve's OK (mars-relationships notes) |
+| D3 | AMD as a standalone send (a call that carries only AMD) | Settled (Alex, 2026-12-13): yes. Standalone AMD send, behind the y dialog. Keying waits on greybeard-ale#235. |
+| D4 | What "linked" gives the operator in v1 | Settled (coordinator, 2026-12-13, from §1): analog SSB voice on the headset. The box hands the operator the linked channel. The ALE host keeps the link open with ale-link's ACTIVITY command until End Call; ale-link's Twa timer would otherwise end an idle link after 30 s (greybeard-ale-public src/ale_link.h:583,972-980). End Call sends RELEASE. |
+| D5 | 3G in v1 | Settled (coordinator, 2026-12-13, from §1): 3G in v1. A station runs either 2G ale-link or 3G RLSU, not both (greybeard-ale-public tools/ale_ctl.py:410-417). v1 sets the mode per box in the station file, and running both together is greybeard-ale#237. |
+| D6 | Data modem and digital voice in v1 | Settled (coordinator, 2026-12-13, from §1 "It does nothing else"): out of v1. Data and digital voice ride a linked claim, not the ALE call, so leaving them out costs no ALE function. |
+| D7 | Waterfall | Settled (coordinator, 2026-12-13): text screen first, with a labelled placeholder. The waterfall comes when greybeard-ale#234 gives a spectrum feed. |
+| D8 | Hardware | Settled (coordinator, 2026-12-13): the terminal is an x86 host of the Gangleri class (the factory image builds and tests amd64; greybeard-ale-public docs/factory-image.md:11-15). A DRAWS Pi serves only as a radio head behind such a host, as on station Har (docs/deploy-station.md:433). It is not the terminal. |
+| D9 | Name on the screen | Settled (Alex, 2026-12-13: "steve has approved it"): the screen says "PC-ALE 2.0", with the lineage credit to Charles Brain and Steve Hajducek. |
 
 ## 11. Unchecked
 
