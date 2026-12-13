@@ -1,0 +1,62 @@
+import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { WebSocketServer } from 'ws'
+
+export async function start() {
+  const server = createServer((req, res) => {
+    const path = req.url === '/' ? '/index.html' : req.url
+    const type = { '/index.html': 'text/html', '/screen.js': 'text/javascript',
+      '/screen.css': 'text/css', '/core.js': 'text/javascript' }[path]
+    if (!type) return res.writeHead(404).end()
+    res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' })
+    res.end(readFileSync('.' + path))
+  })
+  const ws = new WebSocketServer({ server, path: '/ws' })
+  const frames = []
+  const station = { address: 'K1ABC', service: 'TEST', favourite: true, name: 'Base' }
+  const incoming = { service: 'TEST', channel: 'CH1', caller: station.address, end: 1234 }
+  const link = { service: 'TEST', channel: 'CH1', to: station.address, role: 'caller',
+    since: new Date().toISOString() }
+  const stub = {
+    state: 'Idle', frames,
+    close() {
+      for (const client of ws.clients) client.terminate()
+      ws.close()
+      server.close()
+    }
+  }
+  function reply(req) {
+    const linked = stub.state === 'Linked'
+    switch (req.cmd) {
+      case 'scanner_status': return { view: stub.state.toLowerCase(), scanner: { state: stub.state.toLowerCase() } }
+      case 'heard_stations': return { stations: [station, { ...station, address: 'K2DEF', favourite: false }] }
+      case 'word_feed': return {
+        incoming: stub.state === 'Incoming' ? incoming : null,
+        transmissions: stub.state === 'Idle' ? [] : [{ ...incoming, start: 3600, amd: ['CHECK IN'] }],
+        last_word: { sinad: 17, channel: 'CH1' }
+      }
+      case 'station_health': return { clock: { wwv: { fix: true }, gps: { fresh: true, fix: true } }, health: { state: 'OK' } }
+      case 'ale_calls': return { ale: { service: 'TEST' }, linked: linked ? [link] : [],
+        calls: linked ? [{ ...link, claim: 'C-1', state: 'linked', lqa: { rx_sinad: 15 } }] : [] }
+      case 'ale_call_prepare': return { prepare_id: 'AC-1', confirm: { to: req.to, channel: 'CH1' } }
+      case 'ale_call_confirm':
+        stub.state = 'Linked'
+        return {}
+      case 'ale_call_release':
+        stub.state = 'Idle'
+        return { released: true }
+      case 'settings_list': return { settings: [{ label: 'Mode', value: 'Test' }] }
+      case 'help_ask': return { status: 'answered', lines: ['Ready'] }
+      case 'amd_send':
+      case 'ale_call_cancel': return {}
+      default: return { ok: false, error: 'Unexpected command' }
+    }
+  }
+  ws.on('connection', socket => socket.on('message', data => {
+    const req = JSON.parse(data)
+    frames.push(req)
+    socket.send(JSON.stringify({ rid: req.rid, ok: true, ...reply(req) }))
+  }))
+  await new Promise((resolve, reject) => server.once('error', reject).listen(4101, '127.0.0.1', resolve))
+  return stub
+}

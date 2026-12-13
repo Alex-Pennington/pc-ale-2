@@ -1,0 +1,12 @@
+{
+  "name": "pc-ale-screen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/check.mjs && node test/run.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "ws": "^8.18.0"
+  }
+}

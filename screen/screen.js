@@ -1,0 +1,253 @@
+import { connect, request } from './core.js'
+
+const ui = Object.fromEntries([...document.querySelectorAll('[data-testid]')]
+  .map(node => [node.dataset.testid, node]))
+const utc = date => date.toISOString().slice(11, 19)
+const db = value => Number.isFinite(value) ? value + ' dB' : '—'
+const eventId = call => call && JSON.stringify([call.service, call.channel, call.caller, call.end])
+let stations = [], active, incoming, dismissed, service, polling, busy = false
+let previousMessages, previousStations, reading = false
+
+function messages(rows) {
+  const data = rows.flatMap(row => row.amd.map(text => [row.caller, row.start, text]))
+  const snapshot = JSON.stringify(data)
+  if (snapshot === previousMessages) return
+  previousMessages = snapshot
+  ui.messages.textContent = data.length ? '' : 'No messages received'
+  for (const [sender, timestamp, text] of data) {
+    const article = document.createElement('article')
+    const time = document.createElement('time')
+    const name = document.createElement('b')
+    time.textContent = utc(new Date(timestamp * 1000))
+    name.textContent = sender
+    article.append(time, name, text)
+    ui.messages.append(article)
+  }
+}
+
+function contacts(rows) {
+  const snapshot = JSON.stringify(rows.map(s => [s.address, s.service, s.name, s.favourite]))
+  if (snapshot === previousStations) return
+  previousStations = snapshot
+  const selected = ui.contacts.value
+  stations = rows
+  ui.contacts.replaceChildren(...rows.map(s => new Option(
+    (s.favourite ? '★ ' : '') + s.address + '   ' + (s.name || ''),
+    JSON.stringify([s.service, s.address]))))
+  ui.contacts.value = selected
+  if (ui.contacts.selectedIndex < 0 && rows.length) ui.contacts.selectedIndex = 0
+}
+
+function target() {
+  return active?.to || stations[ui.contacts.selectedIndex]?.address
+}
+
+function controls() {
+  ui.answer.disabled = ui.decline.disabled = busy || !incoming
+  ui.dial.disabled = busy || !target() || !!incoming
+  ui.recipient.textContent = target() || 'select a station'
+  ui.send.disabled = busy || !target() || !ui.text.value.trim()
+  ui.end.disabled = busy || !active?.claim
+  ui.end.hidden = !active
+  ui.dial.hidden = !!active
+  ui.title.textContent = active ? 'Active Call' : 'Call'
+  ui.peer.textContent = target() || 'Select a station'
+  ui.quality.textContent = ''
+  if (active) {
+    const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(active.since)) / 1000))
+    const timer = Number.isFinite(seconds) ? [Math.floor(seconds / 60), seconds % 60]
+      .map(n => String(n).padStart(2, '0')).join(':') : '—'
+    ui.quality.textContent = timer + ' · RX SINAD ' + db(active.lqa?.rx_sinad)
+      + (active.claim ? '' : ' · No local claim')
+  }
+}
+
+function render(scanner, calls, words, heard, station) {
+  const link = calls.linked[0]
+  const local = calls.calls.find(c => c.state === 'linked' && (!link ||
+    (link.role === 'caller' && c.to === link.to && c.service === link.service && c.channel === link.channel)))
+  active = local || link || calls.calls.find(c => ['calling', 'waiting'].includes(c.state))
+  service = calls.ale?.service
+  const alert = words.incoming || scanner.incoming
+  if (active && alert) dismissed = eventId(alert)
+  incoming = !active && alert && eventId(alert) !== dismissed ? alert : null
+  ui.state.textContent = active ? (link || active.state === 'linked' ? 'Linked' : 'Calling')
+    : incoming ? 'Incoming' : scanner.view === 'scanning' || scanner.scanner?.state === 'scanning' ? 'Scanning' : 'Idle'
+  ui.caller.textContent = incoming ? incoming.caller + ' · ' + incoming.channel : 'Waiting for calls'
+  messages(words.transmissions)
+  contacts(heard.stations)
+  const hz = scanner.scanner?.frequency_hz
+  ui.frequency.textContent = Number.isFinite(hz) ? (hz / 1e6).toFixed(4) + ' MHz' : '— · ' + (active?.channel || incoming?.channel || words.last_word?.channel || 'No channel')
+  ui.snr.textContent = Number.isFinite(words.last_word?.snr) ? db(words.last_word.snr)
+    : '— · SINAD ' + db(words.last_word?.sinad)
+  const { wwv, gps } = station.clock || {}
+  ui.sync.textContent = wwv?.sync_running ? 'Syncing' : wwv?.stale ? 'Stale' : wwv?.fix ? 'WWV' : '—'
+  ui.health.textContent = 'GPS ' + (gps?.fresh && gps.fix ? 'Fix' : '—') + ' · Health ' + (station.health?.state || '—')
+  controls()
+}
+
+async function poll() {
+  if (reading) return
+  reading = true
+  try {
+    const data = await Promise.all(['scanner', 'calls', 'words', 'contacts', 'health'].map(op => request(op)))
+    render(...data)
+  } catch (error) {
+    ui.notice.textContent = error.message
+    if (polling) {
+      ui.state.textContent = 'Unavailable'
+      active = incoming = null
+      contacts([])
+      controls()
+    }
+  } finally {
+    reading = false
+  }
+}
+
+function confirmTransmission(summary) {
+  ui.summary.textContent = summary
+  ui.confirm.showModal()
+  return new Promise(resolve => {
+    ui.confirm.onkeydown = event => {
+      event.preventDefault()
+      event.stopPropagation()
+      ui.confirm.close()
+      resolve(event.key === 'y' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey)
+    }
+    ui.confirm.onclose = () => { if (!ui.confirm.open) resolve(false) }
+  })
+}
+
+async function transmit(action) {
+  busy = true
+  controls()
+  ui.notice.textContent = ''
+  try {
+    await action()
+  } catch (error) {
+    ui.notice.textContent = error.message
+  } finally {
+    busy = false
+    controls()
+  }
+}
+
+async function call(alert) {
+  const station = stations[ui.contacts.selectedIndex]
+  const to = alert?.caller || station.address
+  const id = eventId(alert)
+  const prepared = await request('prepare', {
+    to, service: (alert ? alert.service : station.service) || service, channel: alert?.channel
+  })
+  const prepare_id = prepared.prepare_id
+  const { channel } = prepared.confirm
+  if (!prepare_id || prepared.confirm.to !== to) throw new Error('Unexpected call preparation')
+  // The core rejects a confirmation in the first half second.
+  await new Promise(resolve => setTimeout(resolve, 510))
+  const valid = () => !active && id === eventId(incoming) && polling
+  const summary = (alert ? 'Answer by calling back ' : 'Call ') + to + ' on ' + channel + '?'
+  if (!valid() || !await confirmTransmission(summary) || !valid()) {
+    return request('cancel', { prepare_id })
+  }
+  await request('confirm', { prepare_id, confirm: 'Y' })
+  if (alert) dismissed = id
+  ui.notice.textContent = 'Call requested'
+}
+
+ui.answer.onclick = () => transmit(() => call(incoming))
+ui.dial.onclick = () => transmit(() => call(null))
+ui.decline.onclick = () => {
+  dismissed = eventId(incoming)
+  incoming = null
+  controls()
+  ui.notice.textContent = 'Dismissed locally'
+  poll()
+}
+ui.end.onclick = () => transmit(async () => {
+  const result = await request('release', { claim: active.claim })
+  ui.notice.textContent = result.released ? 'Call ended' : result.why
+})
+ui.send.onclick = () => transmit(async () => {
+  const to = target()
+  const text = ui.text.value.trim()
+  if (!await confirmTransmission('Send AMD to ' + to + '?\n' + text)) return
+  await request('send', { to, text })
+  ui.text.value = ''
+  ui.text.blur()
+  ui.notice.textContent = 'AMD accepted'
+})
+ui.contacts.onchange = ui.text.oninput = controls
+
+ui.settings.onclick = async () => {
+  ui.heading.textContent = 'Settings · Read only'
+  ui.ask.hidden = true
+  ui.details.textContent = 'Reading settings…'
+  ui.info.showModal()
+  try {
+    const { settings } = await request('settings')
+    if (ui.ask.hidden) ui.details.textContent = settings.filter(s => s.type !== 'action')
+      .map(s => s.label + ' · ' + s.value).join('\n') || 'No settings available'
+  } catch (error) {
+    if (ui.ask.hidden) ui.details.textContent = error.message
+  }
+}
+ui.help.onclick = () => {
+  ui.heading.textContent = 'Help'
+  ui.details.textContent = 'Use ↑ ↓ to select a contact. M opens message entry. Esc leaves it. Answer calls back on the heard channel. Decline dismisses this alert locally.'
+  ui.ask.hidden = false
+  ui.info.showModal()
+  ui.question.focus()
+}
+ui.ask.onsubmit = async event => {
+  event.preventDefault()
+  ui.reply.textContent = 'Asking…'
+  try {
+    const screen = JSON.stringify({ id: 'main', lines: [ui.state.textContent], elements: [] })
+    const reply = await request('ask', { question: ui.question.value, screen })
+    ui.reply.textContent = reply.lines?.join('\n') || reply.status
+  } catch (error) {
+    ui.reply.textContent = error.message
+  }
+}
+ui.close.onclick = () => ui.info.close()
+
+document.onkeydown = event => {
+  if (event.repeat || event.altKey || event.metaKey || event.ctrlKey || ui.info.open || ui.confirm.open) return
+  if (event.key === 'Escape') return event.target.blur()
+  if (event.target === ui.text) {
+    if (event.key === 'Enter') ui.send.click()
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    ui.contacts.focus()
+    const next = ui.contacts.selectedIndex + (event.key === 'ArrowDown' ? 1 : -1)
+    if (stations[next]) ui.contacts.selectedIndex = next
+    controls()
+    return
+  }
+  const action = { s: 'settings', h: 'help', a: 'answer', d: 'decline', c: 'dial', e: 'end', m: 'text' }[event.key]
+  if (action) {
+    event.preventDefault()
+    if (action === 'text') ui.text.focus()
+    else ui[action].click()
+  }
+}
+
+controls()
+setInterval(() => { ui.utc.textContent = utc(new Date()) + ' UTC' }, 1000)
+connect(() => {
+  ui.notice.textContent = ''
+  poll()
+  polling = setInterval(poll, 1000)
+}, () => {
+  clearInterval(polling)
+  polling = null
+  ui.confirm.close()
+  active = incoming = null
+  contacts([])
+  ui.state.textContent = 'Disconnected'
+  ui.caller.textContent = 'Waiting for connection'
+  controls()
+})
