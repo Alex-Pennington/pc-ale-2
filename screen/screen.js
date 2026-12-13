@@ -6,6 +6,7 @@ const utc = date => date.toISOString().slice(11, 19)
 const db = value => Number.isFinite(value) ? value + ' dB' : '—'
 const eventId = call => call && JSON.stringify([call.service, call.channel, call.caller, call.end])
 let stations = [], active, incoming, dismissed, service, polling, busy = false
+let callsError
 let previousMessages, previousStations, reading = false
 
 function messages(rows) {
@@ -63,6 +64,7 @@ function controls() {
 }
 
 function render(scanner, calls, words, heard, station) {
+  callsError = calls.error
   const link = calls.linked[0]
   const local = calls.calls.find(c => c.state === 'linked' && (!link ||
     (link.role === 'caller' && c.to === link.to && c.service === link.service && c.channel === link.channel)))
@@ -77,7 +79,9 @@ function render(scanner, calls, words, heard, station) {
   messages(words.transmissions)
   contacts(heard.stations)
   const hz = scanner.scanner?.frequency_hz
-  ui.frequency.textContent = Number.isFinite(hz) ? (hz / 1e6).toFixed(4) + ' MHz' : '— · ' + (active?.channel || incoming?.channel || words.last_word?.channel || 'No channel')
+  const channels = scanner.reachable && scanner.scanner?.channels?.join(', ')
+  ui.frequency.textContent = Number.isFinite(hz) ? (hz / 1e6).toFixed(4) + ' MHz'
+    : '— · ' + (active?.channel || incoming?.channel || channels || words.last_word?.channel || 'No channel')
   ui.snr.textContent = Number.isFinite(words.last_word?.snr) ? db(words.last_word.snr)
     : '— · SINAD ' + db(words.last_word?.sinad)
   const { wwv, gps } = station.clock || {}
@@ -86,11 +90,23 @@ function render(scanner, calls, words, heard, station) {
   controls()
 }
 
+async function readCalls() {
+  try {
+    return await request('calls')
+  } catch (error) {
+    // P2 refuses ale_calls. Keep the other reads live until P4 supplies it.
+    if (error.message !== 'not in PC-ALE') throw error
+    return { calls: [], linked: [], error: error.message }
+  }
+}
+
 async function poll() {
   if (reading) return
   reading = true
   try {
-    const data = await Promise.all(['scanner', 'calls', 'words', 'contacts', 'health'].map(op => request(op)))
+    const data = await Promise.all([
+      request('scanner'), readCalls(), request('words'), request('contacts'), request('health')
+    ])
     render(...data)
   } catch (error) {
     ui.notice.textContent = error.message
@@ -231,6 +247,7 @@ document.onkeydown = event => {
   if (action) {
     event.preventDefault()
     if (action === 'text') ui.text.focus()
+    else if (action === 'end' && callsError && polling) ui.notice.textContent = 'End Call: ' + callsError
     else ui[action].click()
   }
 }
