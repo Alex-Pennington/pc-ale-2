@@ -57,6 +57,7 @@ So leaving out the core means building a small replacement: an **ALE host** that
 Rules from you:
 - Every modem core is a git submodule pinned to a commit in the build.
 - greybeard-ale is the modem core for all intents and purposes.
+- The pinned modem core is greybeard-ale-public, the public repo (Alex, 2026-12-13: "it should have pinned greybeard-ale-public").
 - We never write modem code. A modem problem becomes an issue on the core's repo, and we move the pin when a fix lands there and passes our tests.
 
 What this means for PC-ALE 2.0:
