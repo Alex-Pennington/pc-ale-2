@@ -1,0 +1,8 @@
+enable gale-repair-captures.service
+enable ale-engine.service
+enable ale-scan.service
+enable ale-lqa.service
+enable pcale-gps.service
+enable pcale-clock.service
+enable pcale-host.service
+enable gale-kiosk.service
