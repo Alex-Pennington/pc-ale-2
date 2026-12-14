@@ -194,7 +194,7 @@ def monitor(caller, answerer, claim, args, baseline, report, last):
     raise TimeoutError(f"poll timeout (linked={linked}, heard={heard})")
 
 
-def release(caller, claim, dry_run, report):
+def release(caller, claim, dry_run, report, state="unknown"):
     try:
         reply = caller.ask("ale_call_release", claim=claim)
     except RuntimeError as exc:
@@ -202,9 +202,33 @@ def release(caller, claim, dry_run, report):
             raise
         report(f"already ended ({exc})")
         return
-    if not reply.get("released", dry_run):
+    if reply.get("released", dry_run):
+        report("released")
+        return
+    why = (reply.get("why") or "").strip()
+    if reply.get("released") is not False or not why:
         raise RuntimeError("claim not released")
-    report("released")
+    report(f"release pending: {why}")
+    start = time.monotonic()
+    # Bound the wait even if a station stalls during a poll.
+    signal.alarm(20)
+    try:
+        for second in range(1, 21):
+            time.sleep(max(0, start + second - time.monotonic()))
+            for call in caller.ask("ale_calls").get("calls", []):
+                if call["claim"] != claim:
+                    continue
+                state = call["state"]
+                if state not in ACTIVE_STATES:
+                    elapsed = round(time.monotonic() - start)
+                    report(f"released (ended after {elapsed} s)")
+                    return
+    except InterruptedError as exc:
+        if str(exc) != "SIGALRM":
+            raise
+    finally:
+        signal.alarm(0)
+    raise TimeoutError(f"claim still {state} 20 s after release")
 
 
 def exercise(caller, answerer, args, report):
@@ -243,7 +267,7 @@ def exercise(caller, answerer, args, report):
     finally:
         try:
             if claim and (not last or last["state"] in ACTIVE_STATES):
-                release(caller, claim, args.dry_run, report)
+                release(caller, claim, args.dry_run, report, last.get("state", "unknown"))
         except (Exception, KeyboardInterrupt) as exc:
             if failure is None:
                 failure = exc

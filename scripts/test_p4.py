@@ -8,9 +8,10 @@ import p4
 
 
 class FakeStation:
-    def __init__(self, *states, release_error=None, emcon_error=False, heard=True):
+    def __init__(self, *states, release_error=None, release_why=None, emcon_error=False, heard=True):
         self.states = iter(states)
         self.release_error = release_error
+        self.release_why = release_why
         self.emcon_error = emcon_error
         self.commands = []
         self.heard = heard
@@ -38,6 +39,8 @@ class FakeStation:
         if cmd == "ale_call_release":
             if self.release_error:
                 raise RuntimeError(self.release_error)
+            if self.release_why is not None:
+                return {"ok": True, "released": False, "why": self.release_why}
             return {"released": True}
         if cmd == "word_feed":
             self.polls += 1
@@ -49,6 +52,12 @@ class FakeStation:
 
 class ExerciseTest(unittest.TestCase):
     def run_call(self, caller, status, heard=True, rlsu=False):
+        now = 0
+
+        def sleep(seconds):
+            nonlocal now
+            now += seconds
+
         answerer = FakeStation(heard=heard)
         output = io.StringIO()
         argv = ["p4.py", "--station-file-caller", "a", "--station-file-answerer", "b",
@@ -57,7 +66,8 @@ class ExerciseTest(unittest.TestCase):
             argv.insert(1, "--rlsu")
         with patch.object(p4, "Station", side_effect=[caller, answerer]) as station, \
                 patch.object(p4.sys, "argv", argv), patch.object(p4.os, "chdir"), \
-                patch.object(p4.time, "sleep"), patch.object(p4.signal, "alarm"), \
+                patch.object(p4.time, "sleep", sleep), patch.object(p4.time, "monotonic", lambda: now), \
+                patch.object(p4.signal, "alarm"), \
                 contextlib.redirect_stdout(output):
             result = p4.main()
         summary = output.getvalue().strip()
@@ -114,6 +124,30 @@ class ExerciseTest(unittest.TestCase):
         summary = self.run_call(caller, 0)
         self.assertIn(("ale_call_release", {"claim": "C"}), caller.commands)
         self.assertRegex(summary, r"linked.*released.*PASS")
+
+    def test_release_pending_ends(self):
+        why = "the link is being released (TWAS): the claim ends with it"
+        caller = FakeStation("linked", "linked", "linked", "ended", release_why=why)
+        summary = self.run_call(caller, 0)
+        self.assertIn(f"release pending: {why}", summary)
+        self.assertIn("released (ended after 3 s)", summary)
+        self.assertRegex(summary, r"EMCON on.*PASS")
+
+    def test_release_pending_timeout(self):
+        why = "its send is under way: released when the send ends"
+        caller = FakeStation(*(["linked"] * 21), release_why=why)
+        summary = self.run_call(caller, 1)
+        self.assertIn(f"release pending: {why}", summary)
+        self.assertRegex(summary, r"EMCON on.*FAIL claim still linked 20 s after release")
+
+    def test_release_alarm_during_poll(self):
+        caller = FakeStation("linked", InterruptedError("SIGALRM"), release_why="releasing")
+        summary = self.run_call(caller, 1)
+        self.assertRegex(summary, r"EMCON on.*FAIL claim still linked 20 s after release")
+
+    def test_release_without_reason(self):
+        caller = FakeStation("linked", release_why="")
+        self.assertIn("FAIL claim not released", self.run_call(caller, 1))
 
     def test_not_held(self):
         caller = FakeStation("linked", release_error="claim C is not held")
