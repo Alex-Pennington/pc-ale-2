@@ -32,7 +32,7 @@ So leaving out the core means building a small replacement: an **ALE host** that
 | Layer | What runs | Source |
 |---|---|---|
 | Modem core | ale-scan, ale-link, ale3g, gale-rx, gale-key (the one keying service), ldg_tuner, gps_pps, wwv_timecode, lqa_db, health | greybeard-ale-public, pinned submodule, never edited here |
-| ALE host (**new**) | one headless program on 127.0.0.1:4101: serves the screen, forwards scanner and link orders, owns the y-dialog grants for keying, keeps the heard list and call log | phoenix_nest_mars, pinned submodule on feat/ale-core-split: appliance-core's ALE, key, tuner, steps, audio and guide code as the ALE-only library `pna_ale` (planned), used unedited |
+| ALE host (**new**) | one headless program on 127.0.0.1:4101: serves the screen, forwards scanner and link orders, owns the y-dialog grants for keying, keeps the heard list and call log | phoenix_nest_mars, pinned on `feat/appliance-core`, provides the ALE-only library `pna_ale` with ALE, key, tuner, steps, audio and guide code, used unedited |
 | Screen | New PC-ALE screen from the concept layout | pcale-ui-concept, new code in pc-ale-2 |
 | Box | the factory image, kiosk on tty1, no login, no setup on the unit | greybeard-ale `image/`, `deploy/`, kiosk scripts |
 
@@ -44,7 +44,7 @@ So leaving out the core means building a small replacement: an **ALE host** that
 | openALE receive path, m110 modem | `third_party/` | keep openALE. Keep m110 only if D6 says data or digital voice is in v1 |
 | gale-key, gale-rx, ldg_tuner, gps_pps, wwv_timecode, lqa_db, ale_health, cat_guard, station_devices | greybeard-ale `tools/` | keep |
 | s5066-node, s5066-channel, SIS | greybeard-ale `src/` | drop (5066 sits under messaging) |
-| api_server, json, config, first_start, channels, api_ale, api_key, gale_key, link_monitor, api_steps, api_audio, guide | appliance-core `src/` | use from the pinned phoenix_nest_mars as `pna_ale`, which feat/ale-core-split splits out of the messaging core (Alex, 2026-12-13). PR #58 keeps api_server and the station-identity and forms parts of first_start and guide in pna_core; pna_ale serves its commands through AleApi and LineServer. Changes they need go to phoenix_nest_mars as issues or PRs |
+| api_server, json, config, first_start, channels, api_ale, api_key, gale_key, link_monitor, api_steps, api_audio, guide | appliance-core `src/` | Use `pna_ale` from phoenix_nest_mars pinned on `feat/appliance-core`. PR #58 split it from the messaging core and kept api_server and the station-identity and forms parts of first_start and guide in pna_core; pna_ale serves its commands through AleApi and LineServer. Changes they need go to phoenix_nest_mars as issues or PRs |
 | core.cpp message store, compose, acp126/127/201, bbs, forms, net, route, records, bundle, parts, codress, received, mars_import, cipher_slot, crypto, keys, digest | appliance-core `src/` | not built: pc-ale-2 links only `pna_ale` |
 | stations/draws-pi (Pi + DRAWS hat setup) | phoenix_nest_mars | keep for the Pi build |
 | gale-web screens: msg, compose, bbs, forms, net, chat, duty | `apps/gale-web/src/screens` | leave out these screens and their code |
@@ -151,7 +151,7 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 | Stage | Work | Done when |
 |---|---|---|
 | P0a | New PC-ALE repo with greybeard-ale-public as a pinned submodule; build greybeard-ale-public from the pin | build passes, `git submodule status` shows the pin |
-| P0 | Build `pna_ale` from the pinned phoenix_nest_mars; move the pin to the branch the split PR merges into when it merges | build passes, `git submodule status` shows the pin |
+| P0 | Build `pna_ale` without the messaging core from phoenix_nest_mars pinned on `feat/appliance-core` | build passes, `git submodule status` shows the pin |
 | P1 | ALE host skeleton: serves a built screen on 4101, answers `status`, refuses everything else | T0 unit tests pass |
 | P2 | Read side: scanner, heard, words, channels, health, guide from the station file and the radio programs | gale-web's stub tests for those commands pass against the real host on the T1 stand |
 | P3 | New PC-ALE screen from the concept layout | Playwright walk of Idle, Scanning, Incoming, Linked passes on T1 |
@@ -180,7 +180,6 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 - greybeard-guide-agent (runner, protocol, agent rules) is private and not read here; whether the runner takes a PC-ALE profile without code changes.
 
 - What changed in private greybeard-ale since the public snapshot 4a58ad9.
-- Whether `pna_ale` builds without the messaging core (the split on feat/ale-core-split settles it).
 - Settled (Alex, 2026-12-13): "all GPLv3". No code is carved from phoenix_nest_mars; the project uses pinned submodules (Alex, same day: "no code is carves were using pinned submidlues").
 - Whether ale-scan can give a spectrum feed for the waterfall.
 - Whether gale-key's grant model works without the core's outbox (it keys "written bursts"; an ALE call or AMD may need a new grant type).
