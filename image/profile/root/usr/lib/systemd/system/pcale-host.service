@@ -1,0 +1,17 @@
+[Unit]
+Description=PC-ALE host and screen on loopback
+RequiresMountsFor=/var/lib/gale
+After=systemd-tmpfiles-setup.service
+Before=gale-kiosk.service
+
+[Service]
+User=gale
+WorkingDirectory=/var/lib/gale
+ExecStart=/opt/pcale/pcale-host --station /etc/pcale/station.conf --port 4101 --screen-dir /opt/pcale/screen
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

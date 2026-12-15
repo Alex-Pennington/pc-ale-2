@@ -1,0 +1,16 @@
+[Unit]
+Description=Set the clock once from a fresh GPS fix
+After=pcale-gps.service
+
+[Service]
+Type=exec
+DynamicUser=yes
+AmbientCapabilities=CAP_SYS_TIME
+CapabilityBoundingSet=CAP_SYS_TIME
+ExecStart=/usr/bin/python3 -I /opt/pcale/boot-clock.py
+Restart=on-failure
+RestartSec=10
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -6,6 +6,7 @@ const utc = date => date.toISOString().slice(11, 19)
 const db = value => Number.isFinite(value) ? value + ' dB' : '—'
 const eventId = call => call && JSON.stringify([call.service, call.channel, call.caller, call.end])
 let stations = [], active, incoming, dismissed, service, polling, busy = false
+let clockSet = false
 let callsError
 let previousMessages, previousStations, reading = false
 
@@ -85,7 +86,9 @@ function render(scanner, calls, words, heard, station) {
   ui.snr.textContent = Number.isFinite(words.last_word?.snr) ? db(words.last_word.snr)
     : '— · SINAD ' + db(words.last_word?.sinad)
   const { wwv, gps } = station.clock || {}
-  ui.sync.textContent = wwv?.sync_running ? 'Syncing' : wwv?.stale ? 'Stale' : wwv?.fix ? 'WWV' : '—'
+  if (gps?.fresh && gps.fix && gps.source === 'pps' && Math.abs(gps.host_minus_utc_ms) < 1000) clockSet = true
+  ui.sync.textContent = wwv?.sync_running ? 'WWV sync: ' + Math.floor(wwv.sync_min) + ' min'
+    : wwv?.stale ? 'Stale' : wwv?.fix ? 'WWV' : '—'
   ui.health.textContent = 'GPS ' + (gps?.fresh && gps.fix ? 'Fix' : '—') + ' · Health ' + (station.health?.state || '—')
   controls()
 }
@@ -278,7 +281,7 @@ document.onkeydown = event => {
 }
 
 controls()
-setInterval(() => { ui.utc.textContent = utc(new Date()) + ' UTC' }, 1000)
+setInterval(() => { ui.utc.textContent = clockSet ? utc(new Date()) + ' UTC' : 'clock not set' }, 1000)
 connect(() => {
   ui.notice.textContent = ''
   poll()

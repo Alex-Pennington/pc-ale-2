@@ -1,0 +1,13 @@
+[Unit]
+Description=Measure GPS time against the boot clock
+
+[Service]
+DynamicUser=yes
+SupplementaryGroups=dialout
+RuntimeDirectory=pcale-gps
+ExecStart=/usr/bin/python3 -I /opt/greybeard-ale/tools/gps_pps.py --port /dev/gale-gps --out-dir /run/pcale-gps --quiet
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
