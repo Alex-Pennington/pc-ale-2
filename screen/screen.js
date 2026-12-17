@@ -15,16 +15,20 @@ const ctx = canvas.getContext('2d')
 const pixels = ctx.createImageData(canvas.width, 1)
 let visit, sequence, spectrumTimer
 
-function resetWaterfall(status) {
+function resetWaterfall(status, prefix = 'Waterfall · ') {
   visit = sequence = undefined
   ctx.clearRect(0, 0, canvas.width, canvas.height)
-  ui.visit.textContent = status
+  ui.visit.textContent = prefix + status
 }
 
 async function waterfall() {
   let delay = 80
   try {
     const reply = await request('spectrum')
+    if (reply.disabled) {
+      delay = null
+      return resetWaterfall('Waterfall off', '')
+    }
     const row = reply.spectrum
     if (!row) {
       delay = 400
@@ -51,7 +55,7 @@ async function waterfall() {
     resetWaterfall(error.message)
     delay = 1000
   } finally {
-    if (polling) spectrumTimer = setTimeout(waterfall, delay)
+    if (polling && delay !== null) spectrumTimer = setTimeout(waterfall, delay)
   }
 }
 

@@ -637,9 +637,41 @@ void test_spectrum(const std::string& path) {
     std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
     CHECK(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
     CHECK(listen(listener, 4) == 0);
-    pcale::Spectrum feed;
+    // Keep the regular link monitor on a separate controller socket.
+    const auto dir = std::filesystem::path(path).parent_path();
+    const auto conf = dir / "spectrum.conf";
+    auto configure = [&](const char* value) {
+        std::ofstream(conf) << "station = TEST1\ndb-dir = " << dir.string()
+                            << "\nlink = controller\ncontroller-socket = " << path << ".ctl"
+                            << "\nlink-socket = " << path << "\nspectrum = " << value << "\n";
+    };
+    configure("invalid");
+    std::string startup_error;
+    try {
+        pcale::Host bad(conf.string());
+    } catch (const std::runtime_error& error) {
+        startup_error = error.what();
+    }
+    CHECK(startup_error.find("expected spectrum") != std::string::npos);
+
+    const auto request = R"({"cmd":"spectrum_latest"})";
+    configure("off # save CPU");
+    {
+        pcale::Host off(conf.string());
+        for (int i = 0; i < 2; ++i) {
+            pna::JsonValue reply;
+            CHECK(pna::parse_json(off.handle(request), reply));
+            CHECK(reply.obj.at("ok").b && reply.obj.at("disabled").b);
+            CHECK(reply.obj.at("status").s == "Waterfall off in station settings");
+            CHECK(!reply.obj.count("spectrum"));
+        }
+        CHECK(pna::wait_readable(listener, 100) == 0);
+    }
+
+    configure("on");
+    pcale::Host host(conf.string());
     CHECK(pna::wait_readable(listener, 20) == 0);
-    feed.latest(path);
+    host.handle(request);
     CHECK(pna::wait_readable(listener, 1000) == 1);
     int fd = accept(listener, nullptr, nullptr);
     std::string command;
@@ -651,7 +683,7 @@ void test_spectrum(const std::string& path) {
     CHECK(send(fd, data.data(), data.size(), MSG_NOSIGNAL) == (ssize_t)data.size());
     auto await_reply = [&](const std::string& part) {
         for (int i = 0; i < 200; ++i) {
-            auto reply = feed.latest(path);
+            auto reply = host.handle(request);
             if (reply.find(part) != std::string::npos) return reply;
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }

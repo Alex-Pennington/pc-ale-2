@@ -24,6 +24,7 @@ public:
     void note(const std::string&) override {}
 
 private:
+    bool spectrum_enabled_ = true;
     Spectrum spectrum_;
     std::string spectrum_path_;
     void reload_exclusions();
