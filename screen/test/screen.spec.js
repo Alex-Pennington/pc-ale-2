@@ -187,3 +187,30 @@ test('waterfall, quality, soundings and event alerts', async ({ page }) => {
   stub.scanner = { reachable: true, scanner: { links: [{ state: 'linked', station: 'TEST' }] } }
   await expect(ui('alerts')).toHaveText('Linked · TEST')
 })
+
+test('Heard sorts live readings and selects the contact for a call', async ({ page }) => {
+  const ui = id => page.getByTestId(id)
+  const rows = ui('heardRows').getByRole('row')
+  await page.keyboard.press('r')
+  await expect(ui('heard')).toBeVisible()
+  await expect(ui('source')).toHaveText('lqa')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first().getByRole('cell')).toHaveText([
+    '', 'K2DEF', '—', '02:01:03', 'CH2', '0', '12', 'CH1, CH2', '17 dB', '30/30', 'TEST'
+  ])
+  await expect(rows.last().getByRole('cell').first()).toHaveText('★')
+  await expect(rows.last().getByRole('cell').nth(9)).toHaveText('—')
+  await page.keyboard.press('ArrowUp')
+  await expect(rows.first()).toHaveAttribute('aria-selected', 'true')
+  stub.heard.stations[0].last_heard = 8000
+  await expect(rows.first()).toContainText('K1ABC')
+  await expect(rows.last()).toHaveAttribute('aria-selected', 'true')
+  await rows.first().click()
+  await rows.last().click()
+  await page.keyboard.press('Escape')
+  await expect(ui('heard')).toBeHidden()
+  await expect(ui('contacts').locator('option:checked')).toContainText('K2DEF')
+  await page.keyboard.press('c')
+  await expect(ui('summary')).toContainText('Call K2DEF')
+  await page.keyboard.press('Escape')
+})

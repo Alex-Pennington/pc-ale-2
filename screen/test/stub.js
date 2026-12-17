@@ -19,6 +19,12 @@ export async function start() {
     since: new Date().toISOString() }
   const stub = {
     state: 'Idle', frames,
+    heard: { source: 'lqa', stations: [
+      { ...station, last_heard: 3600, best_signal_sinad_score: 31 },
+      { address: 'K2DEF', service: 'TEST', favourite: false, name: null, last_heard: 7263,
+        last_channel: 'CH2', heard_24h: 0, heard: 12, channels: ['CH1', 'CH2'],
+        best_sinad: 17, best_signal_sinad_score: 30 }
+    ] },
     help: { status: 'answered', thread: 'topic-1', lines: ['Ready [Guide p. 1]'] },
     close() {
       for (const client of ws.clients) client.terminate()
@@ -32,7 +38,7 @@ export async function start() {
     switch (req.cmd) {
       case 'spectrum_latest': return stub.feed || { status: 'No link-socket configured' }
       case 'scanner_status': return stub.scanner || { view: stub.state.toLowerCase(), scanner: { state: stub.state.toLowerCase() } }
-      case 'heard_stations': return { stations: [station, { ...station, address: 'K2DEF', favourite: false }] }
+      case 'heard_stations': return stub.heard
       case 'word_feed': return stub.words || {
         incoming: stub.state === 'Incoming' ? incoming : null,
         transmissions: stub.state === 'Idle' ? [] : [{ ...incoming, start: 3600, amd: ['CHECK IN'] }],

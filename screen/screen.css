@@ -54,3 +54,13 @@ footer output { color: #ffcf8b }
   header, footer, .row { flex-wrap: wrap }
   .waterfall, header div { flex-basis: 100% }
 }
+[data-testid=heard] { width: min(1500px, 96vw); max-height: 94dvh }
+[data-testid=heard][open] { display: flex; flex-direction: column; gap: 14px }
+.stations { overflow: auto }
+.stations table { border-spacing: 0; width: 100%; font: 14px monospace; white-space: nowrap }
+.stations th, .stations td { padding: 12px 8px; text-align: left; border-bottom: 1px solid var(--line) }
+.stations th { position: sticky; top: 0; background: #09140e; color: #a7cbb4 }
+.stations tbody tr { cursor: pointer }
+.stations tbody tr:hover { background: #203328 }
+.stations tr[aria-selected=true] { background: #255339; color: white }
+.stations td:first-child { color: var(--green); text-align: center }
