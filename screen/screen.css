@@ -54,8 +54,8 @@ footer output { color: #ffcf8b }
   header, footer, .row { flex-wrap: wrap }
   .waterfall, header div { flex-basis: 100% }
 }
-[data-testid=heard] { width: min(1500px, 96vw); max-height: 94dvh }
-[data-testid=heard][open] { display: flex; flex-direction: column; gap: 14px }
+.station-screen { width: min(1500px, 96vw); max-height: 94dvh }
+.station-screen[open] { display: flex; flex-direction: column; gap: 14px }
 .stations { overflow: auto }
 .stations table { border-spacing: 0; width: 100%; font: 14px monospace; white-space: nowrap }
 .stations th, .stations td { padding: 12px 8px; text-align: left; border-bottom: 1px solid var(--line) }

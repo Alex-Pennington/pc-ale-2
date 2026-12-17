@@ -12,6 +12,7 @@
 <header>
   <div><strong>PC-ALE <small>2.0</small></strong><span>Automatic Link Establishment</span></div>
   <button data-screen="heard" data-key="r">Heard <kbd>R</kbd></button>
+  <button data-screen="lqa" data-key="l">LQA <kbd>L</kbd></button>
   <button data-testid="settings">Settings <kbd>S</kbd></button>
   <button data-testid="help">Help <kbd>H</kbd></button>
   <output data-testid="state">Connecting</output>
@@ -65,7 +66,7 @@
   </div>
 </section>
 <footer><output data-testid="notice"></output><span data-testid="health"></span><time data-testid="utc"></time></footer>
-<dialog data-testid="heard" aria-labelledby="heard-title">
+<dialog class="station-screen" data-testid="heard" aria-labelledby="heard-title">
   <div class="row">
     <h2 id="heard-title">Heard</h2>
     <strong>Source · <span data-testid="source"></span></strong>
@@ -80,6 +81,24 @@
         <th>Best SINAD</th><th>Best score</th><th>Service</th>
       </tr></thead>
       <tbody data-testid="heardRows"></tbody>
+    </table>
+  </div>
+</dialog>
+<dialog class="station-screen" data-testid="lqa" aria-labelledby="lqa-title">
+  <div class="row">
+    <h2 id="lqa-title">LQA</h2>
+    <strong>Poll <span data-testid="lqaPoll">—</span> · Select <span data-testid="lqaSelect">—</span></strong>
+    <small>↑ ↓ Select contact</small>
+    <form method="dialog"><button>Back <kbd>Esc</kbd></button></form>
+  </div>
+  <output data-testid="lqaError" hidden></output>
+  <div class="stations" tabindex="0" autofocus>
+    <table aria-label="Link quality analysis">
+      <thead><tr>
+        <th aria-sort="ascending">Station</th><th>Service</th><th>Channel</th>
+        <th>RX SINAD</th><th>RX BER</th><th>TX SINAD</th><th>TX BER</th><th>Failed</th>
+      </tr></thead>
+      <tbody data-testid="lqaRows"></tbody>
     </table>
   </div>
 </dialog>

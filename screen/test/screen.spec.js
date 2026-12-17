@@ -214,3 +214,48 @@ test('Heard sorts live readings and selects the contact for a call', async ({ pa
   await expect(ui('summary')).toContainText('Call K2DEF')
   await page.keyboard.press('Escape')
 })
+
+test('LQA sorts channels by station and selects a contact for a call', async ({ page }) => {
+  const ui = id => page.getByTestId(id)
+  const rows = ui('lqaRows').getByRole('row')
+  await page.keyboard.press('l')
+  await expect(ui('lqa')).toBeVisible()
+  await expect(ui('lqaPoll')).toHaveText('on')
+  await expect(ui('lqaSelect')).toHaveText('off')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first().getByRole('cell')).toHaveText([
+    'K1ABC', 'TEST', 'CH1', '18 dB', '2', '15 dB', '4', 'no'
+  ])
+  await expect(rows.nth(1).getByRole('cell')).toHaveText([
+    'K1ABC', 'TEST', 'CH2', '12 dB', '0', '—', '—', 'no'
+  ])
+  await expect(rows.last().getByRole('cell')).toHaveText([
+    'K2DEF', 'TEST', 'CH2', '—', '—', '—', '—', 'yes'
+  ])
+  await page.keyboard.press('ArrowDown')
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
+  stub.ale.lqa[1].lqa.rx_sinad = 19
+  await expect(rows.nth(1)).toContainText('19 dB')
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('ArrowDown')
+  await expect(rows.last()).toHaveAttribute('aria-selected', 'true')
+  await rows.first().click()
+  await rows.last().click()
+  await page.keyboard.press('Escape')
+  await expect(ui('lqa')).toBeHidden()
+  await expect(ui('contacts').locator('option:checked')).toContainText('K2DEF')
+  await page.keyboard.press('c')
+  await expect(ui('summary')).toContainText('Call K2DEF')
+  await page.keyboard.press('Escape')
+})
+
+test('LQA clears readings and shows the controller error on receive-only stations', async ({ page }) => {
+  await page.locator('[data-screen=lqa]').click()
+  const rows = page.getByTestId('lqaRows').getByRole('row')
+  await expect(rows).toHaveCount(3)
+  stub.callsError = 'no station controller is set up for this radio'
+  await expect(page.getByTestId('lqaError')).toHaveText(stub.callsError)
+  await expect(rows).toHaveCount(0)
+  await expect(page.getByTestId('lqaPoll')).toHaveText('—')
+  await expect(page.getByTestId('lqaSelect')).toHaveText('—')
+})

@@ -120,6 +120,14 @@ const stationId = s => JSON.stringify([s.service, s.address])
 const validScore = score => Number.isInteger(score) && score >= 0 && score <= 30
 const heardTime = value => typeof value === 'number' ? value * 1000 : Date.parse(value)
 
+function stationRow(station, fields) {
+  const row = document.createElement('tr')
+  row.dataset.station = stationId(station)
+  row.onclick = () => selectContact(row)
+  for (const value of fields) row.insertCell().textContent = value ?? '—'
+  return row
+}
+
 let previousHeard
 function heardTable(rows) {
   const snapshot = JSON.stringify(rows)
@@ -129,43 +137,71 @@ function heardTable(rows) {
   const order = time => Number.isFinite(time) ? time : -Infinity
   data.sort((a, b) => order(b.time) - order(a.time))
   ui.heardRows.replaceChildren(...data.map(({ s, time }) => {
-    const row = document.createElement('tr')
-    row.dataset.station = stationId(s)
-    row.onclick = () => selectHeard(row)
     const score = s.best_signal_sinad_score
-    const fields = [
+    return stationRow(s, [
       s.favourite == null ? '—' : s.favourite ? '★' : '',
       s.address, s.name, Number.isFinite(time) ? utc(new Date(time)) : '—',
       s.last_channel, s.heard_24h, s.heard,
       Array.isArray(s.channels) ? s.channels.join(', ') : s.channels,
       db(s.best_sinad), validScore(score) ? score + '/30' : '—', s.service
-    ]
-    for (const value of fields) row.insertCell().textContent = value ?? '—'
+    ])
+  }))
+  markContact()
+}
+
+let previousLqa, selectedLqa
+function lqaTable({ ale, error }) {
+  const status = flag => flag == null ? '—' : flag ? 'on' : 'off'
+  ui.lqaPoll.textContent = status(ale?.lqa_poll)
+  ui.lqaSelect.textContent = status(ale?.lqa_select)
+  ui.lqaError.hidden = !error
+  ui.lqaError.textContent = error ?? ''
+  const rows = ale?.lqa ?? []
+  const snapshot = JSON.stringify(rows)
+  if (snapshot === previousLqa) return
+  previousLqa = snapshot
+  const compare = (a, b) => (a ?? '').localeCompare(b ?? '', undefined, { numeric: true })
+  const data = [...rows].sort((a, b) => compare(a.to, b.to) || compare(a.channel, b.channel))
+  ui.lqaRows.replaceChildren(...data.map(({ to, service, channel, lqa, failed }) => {
+    const row = stationRow({ address: to, service }, [
+      to, service, channel, db(lqa?.rx_sinad), lqa?.rx_ber, db(lqa?.tx_sinad), lqa?.tx_ber,
+      failed == null ? '—' : failed ? 'yes' : 'no'
+    ])
+    row.dataset.channel = channel ?? ''
     return row
   }))
   markContact()
 }
 
 function markContact() {
-  for (const row of ui.heardRows.rows) {
-    row.setAttribute('aria-selected', row.dataset.station === ui.contacts.value)
+  for (const body of [ui.heardRows, ui.lqaRows]) {
+    const station = ui.contacts.value || selectedLqa?.station
+    const matches = [...body.rows].filter(row => row.dataset.station === station)
+    const selected = matches.find(row => row.dataset.channel === selectedLqa?.channel) ?? matches[0]
+    for (const row of body.rows) {
+      row.setAttribute('aria-selected', row === selected)
+    }
   }
 }
 
-function selectHeard(row) {
+function selectContact(row) {
   if (!row) return
   ui.contacts.value = row.dataset.station
+  selectedLqa = row.parentElement === ui.lqaRows ? { ...row.dataset } : undefined
   markContact()
   row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   controls()
 }
 
-ui.heard.onkeydown = event => {
+function navigateStations(event) {
   if (event.altKey || event.metaKey || event.ctrlKey) return
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
   event.preventDefault()
-  const selected = ui.heardRows.querySelector('[aria-selected=true]')
-  selectHeard(event.key === 'ArrowDown' ? selected?.nextElementSibling : selected?.previousElementSibling)
+  const body = event.currentTarget.querySelector('tbody')
+  const selected = body.querySelector('[aria-selected=true]')
+  const down = event.key === 'ArrowDown'
+  if (!selected) return selectContact(down ? body.firstElementChild : body.lastElementChild)
+  selectContact(down ? selected.nextElementSibling : selected.previousElementSibling)
 }
 
 function contacts(rows, source) {
@@ -224,6 +260,7 @@ function render(scanner, calls, words, heard, station) {
   operatorAlerts(scanner, calls, words.transmissions)
   messages(words.transmissions)
   contacts(heard.stations, heard.source)
+  lqaTable(calls)
   const hz = scanner.scanner?.frequency_hz
   const channels = scanner.reachable && scanner.scanner?.channels?.join(', ')
   ui.frequency.textContent = Number.isFinite(hz) ? (hz / 1e6).toFixed(4) + ' MHz'
@@ -266,6 +303,7 @@ async function poll() {
       ui.state.textContent = 'Unavailable'
       active = incoming = null
       contacts([])
+      lqaTable({ error: error.message })
       controls()
     }
   } finally {
@@ -408,9 +446,10 @@ ui.close.onclick = () => ui.info.close()
 const screens = new Map()
 for (const button of document.querySelectorAll('[data-screen]')) {
   screens.set(button.dataset.key, button)
+  const screen = ui[button.dataset.screen]
+  if (screen.classList.contains('station-screen')) screen.onkeydown = navigateStations
   button.onclick = () => {
-    const screen = ui[button.dataset.screen]
-    if (screen === ui.heard) markContact()
+    markContact()
     screen.showModal()
   }
 }
@@ -459,6 +498,7 @@ connect(() => {
   ui.confirm.close()
   active = incoming = null
   contacts([])
+  lqaTable({ error: 'Disconnected' })
   ui.state.textContent = 'Disconnected'
   ui.caller.textContent = 'Waiting for connection'
   controls()

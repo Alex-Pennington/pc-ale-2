@@ -19,6 +19,13 @@ export async function start() {
     since: new Date().toISOString() }
   const stub = {
     state: 'Idle', frames,
+    ale: { service: 'TEST', lqa_poll: true, lqa_select: false, lqa: [
+      { to: 'K2DEF', service: 'TEST', channel: 'CH2', failed: true, lqa: null },
+      { to: 'K1ABC', service: 'TEST', channel: 'CH2', failed: false,
+        lqa: { rx_sinad: 12, rx_ber: 0, tx_sinad: null } },
+      { to: 'K1ABC', service: 'TEST', channel: 'CH1', failed: false,
+        lqa: { rx_sinad: 18, rx_ber: 2, tx_sinad: 15, tx_ber: 4 } }
+    ] },
     heard: { source: 'lqa', stations: [
       { ...station, last_heard: 3600, best_signal_sinad_score: 31 },
       { address: 'K2DEF', service: 'TEST', favourite: false, name: null, last_heard: 7263,
@@ -45,8 +52,10 @@ export async function start() {
         last_word: { sinad: 17, channel: 'CH1' }
       }
       case 'station_health': return { clock: { wwv: { fix: true }, gps: { fresh: true, fix: true } }, health: { state: 'OK' } }
-      case 'ale_calls': return { ale: { service: 'TEST' }, linked: linked ? [link] : [],
-        calls: stub.failures || (linked ? [{ ...link, claim: 'C-1', state: 'linked', lqa: { rx_sinad: 15 } }] : []) }
+      case 'ale_calls':
+        if (stub.callsError) return { ok: false, error: stub.callsError }
+        return { ale: stub.ale, linked: linked ? [link] : [],
+          calls: stub.failures || (linked ? [{ ...link, claim: 'C-1', state: 'linked', lqa: { rx_sinad: 15 } }] : []) }
       case 'ale_call_prepare':
         prepared = { ...req, id: 'AC-' + ++sequence }
         return { prepare_id: prepared.id, confirm: { to: req.to, channel: 'CH1' } }
