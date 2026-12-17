@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -354,7 +355,10 @@ struct FakeController {
                         if (line == scan_status)
                             answer = R"({"ok":true,"receivers":[{"reachable":true,"scanner":{"plan":"T0-controller"}}]})";
                         else if (line == R"({"cmd":"status"})")
-                            answer = R"({"ok":true,"ale":{"radio":"FAKE","service":"testsvc"}})";
+                            answer = R"({"ok":true,"ale":{"radio":"FAKE","service":"testsvc",)"
+                                     R"("last":[{"role":"called","to":"FAKE99"},{"role":"called","to":"KEEP"}],)"
+                                     R"("lqa":[{"service":"testsvc","channel":"TESTCH","to":"FAKE99"}]},)"
+                                     R"("linked":[{"to":"FAKE99"},{"to":"KEEP"}]})";
                         else if (line.find(R"("cmd":"claim")") != std::string::npos)
                             answer = R"({"ok":true,"claim":"C-1","granted":true})";
                         else if (line.find(R"("cmd":"release")") != std::string::npos)
@@ -489,12 +493,80 @@ void test_controller(const std::filesystem::path& dir, const std::string& root) 
     }
 }
 
+void test_exclusions(const std::filesystem::path& dir) {
+    namespace fs = std::filesystem;
+    const auto conf = dir / "filter.conf";
+    const auto list = dir / "exclude.txt";
+    std::ofstream(conf) << "station = TEST1\ndb-dir = " << dir.string()
+                        << "\ngale-dir = " << dir.string() << "\nwords = " << (dir / "feed").string()
+                        << "\nown-address = " << (dir / "own").string()
+                        << "\nlink-socket = " << (dir / "absent.sock").string()
+                        << "\nexclude-addresses = " << list << " # quoted path\n";
+    std::ofstream(dir / "own") << "DEST99\n";
+    std::ofstream log(dir / "feed");
+    auto word = [&](std::time_t t, const char* type, const char* chars) {
+        log << R"({"unix":)" << t << R"(,"khz":10000,"type":")" << type << R"(","chars":")"
+            << chars << R"(","word":"abcd12","sinad":10})" << '\n';
+    };
+    const auto now = std::time(nullptr);
+    word(now - 30, "TIS", "KEE");
+    word(now - 29, "DATA", "P@@");
+    word(now - 20, "TIS", "FAK");
+    word(now - 19, "DATA", "E99");
+    word(now - 5, "TO", "DES");
+    word(now - 4, "DATA", "T99");
+    word(now - 3, "TIS", "SRC");
+    word(now - 2, "DATA", "99@");
+    log.close();
+
+    pcale::Host host(conf.string());
+    auto read = [&](const std::string& cmd) {
+        pna::JsonValue reply;
+        CHECK(pna::parse_json(host.handle(R"({"cmd":")" + cmd + R"("})"), reply));
+        CHECK(reply.obj.at("ok").b);
+        return reply.obj;
+    };
+    const auto original = read("word_feed");
+    CHECK(original.at("transmissions").arr.size() == 3);
+    CHECK(original.at("incoming").obj.at("caller").s == "SRC99");
+    CHECK(read("heard_stations").at("stations").arr.size() == 3);
+    CHECK(read("scanner_status").at("incoming").obj.at("caller").s == "SRC99");
+
+    std::ofstream(list) << "# test only\n  fake99 \t# caller\r\n\nDEST99\n";
+    auto stamp = fs::last_write_time(list);
+    const auto stations = read("heard_stations").at("stations").arr;
+    CHECK(stations.size() == 2 && stations[0].obj.at("address").s == "SRC99");
+    const auto filtered = read("word_feed");
+    CHECK(filtered.at("incoming").type == Type::Null);
+    CHECK(filtered.at("last_word").type == Type::Null);
+    CHECK(filtered.at("transmissions").arr.size() == 1);
+    CHECK(pna::json_text(filtered.at("transmissions").arr.front()) ==
+          pna::json_text(original.at("transmissions").arr.back()));
+    CHECK(read("scanner_status").at("incoming").type == Type::Null);
+
+    std::ofstream(list) << "SRC99\n";
+    fs::last_write_time(list, stamp + std::chrono::seconds(2));
+    CHECK(read("word_feed").at("transmissions").arr.size() == 2);
+    CHECK(read("word_feed").at("incoming").type == Type::Null);
+    CHECK(read("scanner_status").at("incoming").type == Type::Null);
+    std::ofstream(list) << "FAKE99\n";
+    fs::last_write_time(list, stamp + std::chrono::seconds(3));
+    CHECK(read("word_feed").at("last_word").is_object());
+    CHECK(read("scanner_status").at("incoming").obj.at("caller").s == "SRC99");
+    std::ofstream(list) << "";
+    fs::last_write_time(list, stamp + std::chrono::seconds(4));
+    CHECK(read("word_feed").at("transmissions").arr.size() == 3);
+    CHECK(read("scanner_status").at("incoming").obj.at("caller").s == "SRC99");
+}
+
 void test_calls(const std::filesystem::path& dir) {
     // Separate socket from the scanner so even an extra read fails the test.
     const auto path = (dir / "calls.sock").string();
     const auto conf = dir / "calls.conf";
+    const auto list = dir / "calls.exclude";
+    std::ofstream(list) << "TESTADDR\nFAKE99\n";
     std::ofstream(conf) << "station = TEST1\ndb-dir = " << dir.string()
-                        << "\ncontroller-socket = " << path << "\n";
+                        << "\ncontroller-socket = " << path << "\nexclude-addresses = " << list.string() << "\n";
     std::ofstream(dir / "TEST1.channels") << "PNA CHANNEL PLAN 1\nTESTCH|||TEST|fake|||testsvc|TESTCH\n";
     std::vector<std::string> lines;
     {
@@ -529,7 +601,18 @@ void test_calls(const std::filesystem::path& dir) {
             CHECK(!send(yes).at("ok").b);
             CHECK(!send(R"({"cmd":"emcon","on":"off"})").at("emcon").b);
             CHECK(send(yes).at("claim").s == "C-1");
-            CHECK(send(R"({"cmd":"ale_calls"})").at("calls").arr.at(0).obj.at("claim").s == "C-1");
+            const auto calls = send(R"({"cmd":"ale_calls"})");
+            if (request == plain) {
+                CHECK(calls.at("calls").arr.empty());
+                CHECK(calls.at("linked").arr.size() == 1 && calls.at("linked").arr[0].obj.at("to").s == "KEEP");
+                CHECK(calls.at("answers").arr.size() == 1 && calls.at("answers").arr[0].obj.at("from").s == "KEEP");
+                CHECK(calls.at("ale").obj.at("lqa").arr.empty());
+                std::filesystem::remove(list);
+            } else {
+                CHECK(calls.at("calls").arr.at(0).obj.at("claim").s == "C-1");
+                CHECK(calls.at("linked").arr.size() == 2 && calls.at("answers").arr.size() == 2);
+                CHECK(calls.at("ale").obj.at("lqa").arr.size() == 1);
+            }
             CHECK(send(R"({"cmd":"ale_call_release","claim":"C-1"})").at("released").b);
         }
     }
@@ -598,6 +681,7 @@ void test_stations(const std::string& root) {
 
     test_spectrum((dir / "s").string());
     test_station_reads(dir);
+    test_exclusions(dir);
     test_controller(dir, root);
     test_calls(dir);
     test_ask(dir);
