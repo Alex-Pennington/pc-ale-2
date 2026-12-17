@@ -1,0 +1,14 @@
+[Unit]
+Description=PC-ALE station snapshot publisher
+After=pcale-host.service
+
+[Service]
+User=gale
+EnvironmentFile=/etc/pcale/snapshot.env
+ExecStart=/usr/bin/node /opt/pcale/pcale-snapshot.mjs --url ${SNAPSHOT_URL}
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
