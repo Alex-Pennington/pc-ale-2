@@ -11,6 +11,7 @@
 <body>
 <header>
   <div><strong>PC-ALE <small>2.0</small></strong><span>Automatic Link Establishment</span></div>
+  <button data-screen="heard" data-key="r">Heard <kbd>R</kbd></button>
   <button data-testid="settings">Settings <kbd>S</kbd></button>
   <button data-testid="help">Help <kbd>H</kbd></button>
   <output data-testid="state">Connecting</output>
@@ -64,6 +65,24 @@
   </div>
 </section>
 <footer><output data-testid="notice"></output><span data-testid="health"></span><time data-testid="utc"></time></footer>
+<dialog data-testid="heard" aria-labelledby="heard-title">
+  <div class="row">
+    <h2 id="heard-title">Heard</h2>
+    <strong>Source · <span data-testid="source"></span></strong>
+    <small>↑ ↓ Select contact</small>
+    <form method="dialog"><button>Back <kbd>Esc</kbd></button></form>
+  </div>
+  <div class="stations" tabindex="0" autofocus>
+    <table aria-label="Heard stations">
+      <thead><tr>
+        <th>Favourite</th><th>Address</th><th>Name</th><th aria-sort="descending">Last heard UTC</th>
+        <th>Last channel</th><th>Heard 24h</th><th>Heard</th><th>Channels</th>
+        <th>Best SINAD</th><th>Best score</th><th>Service</th>
+      </tr></thead>
+      <tbody data-testid="heardRows"></tbody>
+    </table>
+  </div>
+</dialog>
 <dialog data-testid="confirm">
   <h2>Confirm transmission</h2>
   <p data-testid="summary"></p>

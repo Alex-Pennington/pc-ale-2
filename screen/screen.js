@@ -116,7 +116,61 @@ function messages(rows) {
   }
 }
 
-function contacts(rows) {
+const stationId = s => JSON.stringify([s.service, s.address])
+const validScore = score => Number.isInteger(score) && score >= 0 && score <= 30
+const heardTime = value => typeof value === 'number' ? value * 1000 : Date.parse(value)
+
+let previousHeard
+function heardTable(rows) {
+  const snapshot = JSON.stringify(rows)
+  if (snapshot === previousHeard) return
+  previousHeard = snapshot
+  const data = rows.map(s => ({ s, time: heardTime(s.last_heard) }))
+  const order = time => Number.isFinite(time) ? time : -Infinity
+  data.sort((a, b) => order(b.time) - order(a.time))
+  ui.heardRows.replaceChildren(...data.map(({ s, time }) => {
+    const row = document.createElement('tr')
+    row.dataset.station = stationId(s)
+    row.onclick = () => selectHeard(row)
+    const score = s.best_signal_sinad_score
+    const fields = [
+      s.favourite == null ? '—' : s.favourite ? '★' : '',
+      s.address, s.name, Number.isFinite(time) ? utc(new Date(time)) : '—',
+      s.last_channel, s.heard_24h, s.heard,
+      Array.isArray(s.channels) ? s.channels.join(', ') : s.channels,
+      db(s.best_sinad), validScore(score) ? score + '/30' : '—', s.service
+    ]
+    for (const value of fields) row.insertCell().textContent = value ?? '—'
+    return row
+  }))
+  markContact()
+}
+
+function markContact() {
+  for (const row of ui.heardRows.rows) {
+    row.setAttribute('aria-selected', row.dataset.station === ui.contacts.value)
+  }
+}
+
+function selectHeard(row) {
+  if (!row) return
+  ui.contacts.value = row.dataset.station
+  markContact()
+  row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  controls()
+}
+
+ui.heard.onkeydown = event => {
+  if (event.altKey || event.metaKey || event.ctrlKey) return
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  event.preventDefault()
+  const selected = ui.heardRows.querySelector('[aria-selected=true]')
+  selectHeard(event.key === 'ArrowDown' ? selected?.nextElementSibling : selected?.previousElementSibling)
+}
+
+function contacts(rows, source) {
+  ui.source.textContent = source ?? '—'
+  heardTable(rows)
   const snapshot = JSON.stringify(rows.map(s => [s.address, s.service, s.name, s.favourite]))
   if (snapshot === previousStations) return
   previousStations = snapshot
@@ -124,9 +178,10 @@ function contacts(rows) {
   stations = rows
   ui.contacts.replaceChildren(...rows.map(s => new Option(
     (s.favourite ? '★ ' : '') + s.address + '   ' + (s.name || ''),
-    JSON.stringify([s.service, s.address]))))
+    stationId(s))))
   ui.contacts.value = selected
   if (ui.contacts.selectedIndex < 0 && rows.length) ui.contacts.selectedIndex = 0
+  markContact()
 }
 
 function target() {
@@ -168,7 +223,7 @@ function render(scanner, calls, words, heard, station) {
   ui.caller.textContent = incoming ? incoming.caller + ' · ' + incoming.channel : 'Waiting for calls'
   operatorAlerts(scanner, calls, words.transmissions)
   messages(words.transmissions)
-  contacts(heard.stations)
+  contacts(heard.stations, heard.source)
   const hz = scanner.scanner?.frequency_hz
   const channels = scanner.reachable && scanner.scanner?.channels?.join(', ')
   ui.frequency.textContent = Number.isFinite(hz) ? (hz / 1e6).toFixed(4) + ' MHz'
@@ -177,7 +232,7 @@ function render(scanner, calls, words, heard, station) {
   ui.snr.textContent = 'SINAD ' + db(word?.sinad) +
     (Number.isFinite(word?.snr) ? ' · SNR ' + db(word.snr) : '')
   const score = word?.signal_sinad_score
-  ui.score.textContent = word?.signal_sinad_valid && Number.isInteger(score) && score >= 0 && score <= 30
+  ui.score.textContent = word?.signal_sinad_valid && validScore(score)
     ? score + '/30' : '31 (unknown)'
   const { wwv, gps } = station.clock || {}
   if (gps?.fresh && gps.fix && gps.source === 'pps' && Math.abs(gps.host_minus_utc_ms) < 1000) clockSet = true
@@ -350,8 +405,18 @@ async function ask(question, choice) {
 }
 ui.close.onclick = () => ui.info.close()
 
+const screens = new Map()
+for (const button of document.querySelectorAll('[data-screen]')) {
+  screens.set(button.dataset.key, button)
+  button.onclick = () => {
+    const screen = ui[button.dataset.screen]
+    if (screen === ui.heard) markContact()
+    screen.showModal()
+  }
+}
+
 document.onkeydown = event => {
-  if (event.repeat || event.altKey || event.metaKey || event.ctrlKey || ui.info.open || ui.confirm.open) return
+  if (event.repeat || event.altKey || event.metaKey || event.ctrlKey || document.querySelector('dialog[open]')) return
   if (event.key === 'Escape') return event.target.blur()
   if (event.target === ui.text) {
     if (event.key === 'Enter') ui.send.click()
@@ -364,6 +429,11 @@ document.onkeydown = event => {
     if (stations[next]) ui.contacts.selectedIndex = next
     controls()
     return
+  }
+  const screen = screens.get(event.key)
+  if (screen) {
+    event.preventDefault()
+    return screen.click()
   }
   const action = { s: 'settings', h: 'help', a: 'answer', d: 'decline', c: 'dial', e: 'end', m: 'text' }[event.key]
   if (action) {
