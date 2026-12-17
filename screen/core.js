@@ -1,6 +1,6 @@
 // Only these operations can reach the wire. The offline test checks the values.
 export const commands = Object.freeze({
-  scanner: 'scanner_status', calls: 'ale_calls', words: 'word_feed',
+  spectrum: 'spectrum_latest', scanner: 'scanner_status', calls: 'ale_calls', words: 'word_feed',
   contacts: 'heard_stations', health: 'station_health', settings: 'settings_list',
   prepare: 'ale_call_prepare', confirm: 'ale_call_confirm', cancel: 'ale_call_cancel',
   release: 'ale_call_release', ask: 'help_ask'

@@ -71,7 +71,6 @@ Things PC-ALE needs from the modem core become issues on greybeard-ale, not our 
 
 | Need | Why | Issue to file |
 |---|---|---|
-| A spectrum feed from ale-scan | waterfall in the Signal strip | yes |
 | Standalone AMD send through ale-link | Messages panel Send (D3) | yes, if ale-link cannot already do it from its command line (unchecked) |
 | A gale-key grant for an ALE call or AMD, not only a written burst | keying without the core's outbox | yes, if gale-key cannot already (unchecked) |
 | Scanner channel and scan set from a station file, not core service tables | no core in the box | yes, if ale-scan or scan_driver cannot already take one (unchecked) |
@@ -133,7 +132,7 @@ gale-web already went through this once as gale-term in text (read: `docs/termin
 | Messages | AMD from `word_feed`; Send = `amd_send` |
 | Contacts | `heard_stations` (lqa_db), favourites file on the image |
 | Call | `ale_call_*` |
-| Signal strip | `scanner_status`, last word SNR, WWV state. Waterfall needs a spectrum feed from ale-scan, which does not exist (Inference: not in the command list) |
+| Signal strip | `scanner_status`, last word SINAD and quality, WWV state, `spectrum_latest` |
 | Status line | clock, GPS, health |
 
 Every key action stays keyboard-first, every transmit stays behind the y dialog and gale-key.
@@ -171,7 +170,7 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 | D4 | What "linked" gives the operator in v1 | Settled (coordinator, 2026-12-13, from §1): analog SSB voice on the headset. The box hands the operator the linked channel. The ALE host keeps the link open with ale-link's ACTIVITY command until End Call; ale-link's Twa timer would otherwise end an idle link after 30 s (greybeard-ale-public src/ale_link.h:583,972-980). End Call sends RELEASE. |
 | D5 | 3G in v1 | Settled (coordinator, 2026-12-13, from §1): 3G in v1. A station runs either 2G ale-link or 3G RLSU, not both (greybeard-ale-public tools/ale_ctl.py:410-417). v1 sets the mode per box in the station file, and running both together is greybeard-ale#237. |
 | D6 | Data modem and digital voice in v1 | Settled (coordinator, 2026-12-13, from §1 "It does nothing else"): out of v1. Data and digital voice ride a linked claim, not the ALE call, so leaving them out costs no ALE function. |
-| D7 | Waterfall | Settled (coordinator, 2026-12-13): text screen first, with a labelled placeholder. The waterfall comes when greybeard-ale#234 gives a spectrum feed. |
+| D7 | Waterfall | Built on ale-scan spectrum rows. The host shares one read-only subscription and serves the latest row on the screen WebSocket. |
 | D8 | Hardware | Settled (coordinator, 2026-12-13): the terminal is an x86 host of the Gangleri class (the factory image builds and tests amd64; greybeard-ale-public docs/factory-image.md:11-15). A DRAWS Pi serves only as a radio head behind such a host, as on station Har (docs/deploy-station.md:433). It is not the terminal. |
 | D9 | Name on the screen | Settled (Alex, 2026-12-13: "steve has approved it"): the screen says "PC-ALE 2.0", with the lineage credit to Charles Brain and Steve Hajducek. |
 
@@ -181,6 +180,5 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 
 - What changed in private greybeard-ale since the public snapshot 4a58ad9.
 - Settled (Alex, 2026-12-13): "all GPLv3". No code is carved from phoenix_nest_mars; the project uses pinned submodules (Alex, same day: "no code is carves were using pinned submidlues").
-- Whether ale-scan can give a spectrum feed for the waterfall.
 - Whether gale-key's grant model works without the core's outbox (it keys "written bursts"; an ALE call or AMD may need a new grant type).
 - Licence limits already on record: SDRplay API not redistributable; MELPe code not included.

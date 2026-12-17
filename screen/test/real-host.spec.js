@@ -47,9 +47,17 @@ with sqlite3.connect("fake.sqlite") as db:
 
 let host, dir, url
 const scanner = createServer(socket => {
-  socket.once('data', () => socket.end(JSON.stringify({
-    ok: true, state: 'scan', window: 1, channel_labels: ['FAKE-A', 'FAKE-B']
-  }) + '\n'))
+  socket.once('data', data => {
+    if (data.toString() === 'spectrum on\n') {
+      const spectrum = { channel: 'FAKE-A', window: 1, channel_hz: 0, at: 1,
+        unit: 'dBFS', count: 1025, hz_per_bin: 3.90625, bins: Array(1025).fill(-80) }
+      socket.write('{"ok":true}\n' + JSON.stringify({ spectrum }) + '\n')
+      return
+    }
+    socket.end(JSON.stringify({
+      ok: true, state: 'scan', window: 1, channel_labels: ['FAKE-A', 'FAKE-B']
+    }) + '\n')
+  })
 })
 
 test.beforeAll(async () => {
@@ -95,10 +103,12 @@ test('Idle → Scanning, station reads and safe command refusals', async ({ page
   await expect(ui('contacts').locator('option')).toHaveText(['FAKE3', 'FAKE2'])
   await expect(ui('frequency')).toContainText('FAKE-RX')
   await expect(ui('snr')).toContainText('SINAD 17 dB')
+  await expect(ui('visit')).toContainText('Scanner not answering')
   scanner.listen(dir + '/scan.sock')
   await once(scanner, 'listening')
   await expect(ui('state')).toHaveText('Scanning')
   await expect(ui('frequency')).toContainText('FAKE-A, FAKE-B')
+  await expect(ui('visit')).toContainText('FAKE-A · 0 Hz')
   await key('h')
   await expect(ui('details')).toContainText('In the lineage of PC-ALE by Charles Brain, G4GUO, and Steve Hajducek, N2CKH.')
   await key('Escape')

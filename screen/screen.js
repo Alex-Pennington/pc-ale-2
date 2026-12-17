@@ -10,8 +10,93 @@ let clockSet = false
 let callsError
 let previousMessages, previousStations, reading = false
 
+const canvas = ui.waterfall
+const ctx = canvas.getContext('2d')
+const pixels = ctx.createImageData(canvas.width, 1)
+let visit, sequence, spectrumTimer
+
+function resetWaterfall(status) {
+  visit = sequence = undefined
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  ui.visit.textContent = status
+}
+
+async function waterfall() {
+  let delay = 80
+  try {
+    const reply = await request('spectrum')
+    const row = reply.spectrum
+    if (!row) {
+      delay = 400
+      return resetWaterfall(reply.status)
+    }
+    if (sequence === reply.sequence) return
+    const id = JSON.stringify([row.window, row.channel, row.channel_hz])
+    if (visit !== id) {
+      resetWaterfall(row.channel + ' · ' + row.channel_hz + ' Hz · dBFS')
+      visit = id
+    }
+    sequence = reply.sequence
+    // One pixel per bin. Map -110 to -30 dBFS from dark blue through green to gold.
+    for (let k = 0; k < row.count; k++) {
+      const level = Math.max(0, Math.min(1, (row.bins[k] + 110) / 80))
+      pixels.data[4 * k] = 510 * (level - 0.5)
+      pixels.data[4 * k + 1] = 290 * level
+      pixels.data[4 * k + 2] = 24 + 240 * Math.min(level, 1 - level)
+      pixels.data[4 * k + 3] = 255
+    }
+    ctx.drawImage(canvas, 0, 1)
+    ctx.putImageData(pixels, 0, 0)
+  } catch (error) {
+    resetWaterfall(error.message)
+    delay = 1000
+  } finally {
+    if (polling) spectrumTimer = setTimeout(waterfall, delay)
+  }
+}
+
+let previousEvents, alertTimer
+function operatorAlerts(scanner, calls, rows) {
+  const events = new Set()
+  const fresh = []
+  function record(key, label, live = false) {
+    const id = JSON.stringify(key)
+    if (previousEvents ? !previousEvents.has(id) : live) fresh.push(label)
+    events.add(id)
+  }
+  for (const row of rows) {
+    row.amd.forEach((text, i) => record(['amd', row.service, row.channel, row.caller, row.start, i, text],
+      'AMD received from ' + row.caller))
+  }
+  for (const c of calls.calls) {
+    if (c.state === 'failed') record(['failed', c.claim, c.at, c.to], 'Call failed · ' + c.to)
+  }
+  const scan = scanner.reachable && scanner.scanner
+  const links = calls.linked.length ? calls.linked : calls.calls.filter(c => c.state === 'linked')
+  for (const link of links) {
+    record(['link', link.to, link.channel, link.since], 'Linked · ' + link.to, true)
+  }
+  if (!links.length && scan) {
+    for (const link of Array.isArray(scan.links) ? scan.links : [scan.link]) {
+      if (!['linked', 'active', 'up'].includes(link?.state)) continue
+      const peer = link.station || link.with || link.addr || link.call
+      record(['scanner', peer, link.since], peer ? 'Linked · ' + peer : 'Linked', true)
+    }
+  }
+  previousEvents = events
+  if (fresh.length) {
+    clearTimeout(alertTimer)
+    ui.alerts.textContent = fresh.join(' · ')
+    alertTimer = setTimeout(() => { ui.alerts.textContent = '' }, 10000)
+  }
+}
+
 function messages(rows) {
-  const data = rows.flatMap(row => row.amd.map(text => [row.caller, row.start, text]))
+  const data = rows.flatMap(row => {
+    const entries = row.amd.map(text => [row.caller, row.start, text])
+    if (row.kind === 'sounding') entries.unshift([row.caller, row.start, 'Received sound · ' + row.channel])
+    return entries
+  })
   const snapshot = JSON.stringify(data)
   if (snapshot === previousMessages) return
   previousMessages = snapshot
@@ -77,14 +162,19 @@ function render(scanner, calls, words, heard, station) {
   ui.state.textContent = active ? (link || active.state === 'linked' ? 'Linked' : 'Calling')
     : incoming ? 'Incoming' : scanner.view === 'scanning' || scanner.scanner?.state === 'scanning' ? 'Scanning' : 'Idle'
   ui.caller.textContent = incoming ? incoming.caller + ' · ' + incoming.channel : 'Waiting for calls'
+  operatorAlerts(scanner, calls, words.transmissions)
   messages(words.transmissions)
   contacts(heard.stations)
   const hz = scanner.scanner?.frequency_hz
   const channels = scanner.reachable && scanner.scanner?.channels?.join(', ')
   ui.frequency.textContent = Number.isFinite(hz) ? (hz / 1e6).toFixed(4) + ' MHz'
     : '— · ' + (active?.channel || incoming?.channel || channels || words.last_word?.channel || 'No channel')
-  ui.snr.textContent = Number.isFinite(words.last_word?.snr) ? db(words.last_word.snr)
-    : '— · SINAD ' + db(words.last_word?.sinad)
+  const word = words.last_word
+  ui.snr.textContent = 'SINAD ' + db(word?.sinad) +
+    (Number.isFinite(word?.snr) ? ' · SNR ' + db(word.snr) : '')
+  const score = word?.signal_sinad_score
+  ui.score.textContent = word?.signal_sinad_valid && Number.isInteger(score) && score >= 0 && score <= 30
+    ? score + '/30' : '31 (unknown)'
   const { wwv, gps } = station.clock || {}
   if (gps?.fresh && gps.fix && gps.source === 'pps' && Math.abs(gps.host_minus_utc_ms) < 1000) clockSet = true
   ui.sync.textContent = wwv?.sync_running ? 'WWV sync: ' + Math.floor(wwv.sync_min) + ' min'
@@ -286,8 +376,11 @@ connect(() => {
   ui.notice.textContent = ''
   poll()
   polling = setInterval(poll, 1000)
+  waterfall()
 }, () => {
   clearInterval(polling)
+  clearTimeout(spectrumTimer)
+  resetWaterfall('Disconnected')
   polling = null
   ui.confirm.close()
   active = incoming = null

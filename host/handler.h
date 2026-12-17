@@ -3,6 +3,7 @@
 #include "ale_host.h"
 #include "channels.h"
 #include "link_monitor.h"
+#include "spectrum.h"
 
 #include <memory>
 
@@ -19,6 +20,8 @@ public:
     void note(const std::string&) override {}
 
 private:
+    Spectrum spectrum_;
+    std::string spectrum_path_;
     std::string call_;
     std::unique_ptr<pna::ChannelPlan> channels_;
     std::unique_ptr<pna::GaleKey> key_;

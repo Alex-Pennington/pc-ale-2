@@ -86,7 +86,8 @@ pcale::Host::Host(const std::string& path) {
         auto link = std::make_shared<pna::GaleKeySocket>(controller, timeout);
         key_ = std::make_unique<pna::GaleKey>(link, "");
     }
-    const auto socket = via_controller ? controller : pna::settings::value("link-socket");
+    spectrum_path_ = pna::settings::value("link-socket");
+    const auto socket = via_controller ? controller : spectrum_path_;
     if (!socket.empty()) {
         monitor_ = std::make_unique<pna::LinkMonitor>(socket, std::max(200, poll_ms), via_controller);
         monitor_->start();
@@ -123,5 +124,6 @@ std::string pcale::Host::handle(const std::string& line) {
     if (expected == "training") return pna::store_mismatch_reply(expected, "real");
     if (!expected.empty() && expected != "real")
         return pna::with_store_mode(R"({"ok":false,"error":"expect_store is real or training"})", "real");
+    if (cmd == "spectrum_latest") return pna::with_store_mode(spectrum_.latest(spectrum_path_), "real");
     return pna::with_store_mode(R"({"ok":false,"error":"not in PC-ALE"})", "real");
 }
