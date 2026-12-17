@@ -144,6 +144,18 @@ The box needs: own address(es), the channel list, the scan set, scan rate, and f
 
 Proposal: one station file per box, written on munin or saga before the unit ships, read by the ALE host. The operator never types it (your rule: "user input of data is an antipattern", cited in `docs/terminal-plan.md`). Channel values stay out of every repo (CUI rule, same doc).
 
+### Hiding test addresses in station.conf
+
+Set `exclude-addresses = /etc/pcale/exclude-addresses.txt` in `/etc/pcale/station.conf`.
+Put one complete ALE address per line in that file. Matching ignores case and
+surrounding whitespace. Blank lines and text after `#` are ignored.
+
+The host hides listed stations and drops a whole call or transmission if the
+caller or any called address matches. This includes incoming alerts. The logs
+and radio operation are unchanged. The host reads the list at startup and
+reloads it on the next screen request after its modification time changes.
+An unset or blank setting, a missing file or an empty list hides nothing.
+
 ## 9. Stages
 
 Each stage ends on a script's exit code (test-harness rule). No stage keys on air; transmit is into dummy loads only.

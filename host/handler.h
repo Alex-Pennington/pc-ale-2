@@ -4,7 +4,11 @@
 #include "channels.h"
 #include "link_monitor.h"
 
+#include <filesystem>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
 
 namespace pcale {
 class Host final : public pna::AleHost {
@@ -19,6 +23,13 @@ public:
     void note(const std::string&) override {}
 
 private:
+    void reload_exclusions();
+    std::string filter_reply(const std::string& cmd, const std::string& reply);
+
+    std::mutex exclusions_mutex_;
+    std::string exclusions_path_;
+    std::optional<std::filesystem::file_time_type> exclusions_mtime_;
+    std::set<std::string> excluded_;
     std::string call_;
     std::unique_ptr<pna::ChannelPlan> channels_;
     std::unique_ptr<pna::GaleKey> key_;
