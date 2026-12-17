@@ -143,6 +143,13 @@ The box needs: own address(es), the channel list, the scan set, scan rate, and f
 
 Proposal: one station file per box, written on munin or saga before the unit ships, read by the ALE host. The operator never types it (your rule: "user input of data is an antipattern", cited in `docs/terminal-plan.md`). Channel values stay out of every repo (CUI rule, same doc).
 
+### Waterfall in station.conf
+
+Set `spectrum = off` in `/etc/pcale/station.conf` and restart pcale-host to save CPU.
+The Signal strip shows “Waterfall off” and the screen stops requesting rows.
+ale-scan stops computing rows when no other subscriber needs them.
+The default is `spectrum = on`. Other values prevent startup.
+
 ### Hiding test addresses in station.conf
 
 Set `exclude-addresses = /etc/pcale/exclude-addresses.txt` in `/etc/pcale/station.conf`.
@@ -182,7 +189,7 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 | D4 | What "linked" gives the operator in v1 | Settled (coordinator, 2026-12-13, from §1): analog SSB voice on the headset. The box hands the operator the linked channel. The ALE host keeps the link open with ale-link's ACTIVITY command until End Call; ale-link's Twa timer would otherwise end an idle link after 30 s (greybeard-ale-public src/ale_link.h:583,972-980). End Call sends RELEASE. |
 | D5 | 3G in v1 | Settled (coordinator, 2026-12-13, from §1): 3G in v1. A station runs either 2G ale-link or 3G RLSU, not both (greybeard-ale-public tools/ale_ctl.py:410-417). v1 sets the mode per box in the station file, and running both together is greybeard-ale#237. |
 | D6 | Data modem and digital voice in v1 | Settled (coordinator, 2026-12-13, from §1 "It does nothing else"): out of v1. Data and digital voice ride a linked claim, not the ALE call, so leaving them out costs no ALE function. |
-| D7 | Waterfall | Built on ale-scan spectrum rows. The host shares one read-only subscription and serves the latest row on the screen WebSocket. |
+| D7 | Waterfall | Built on ale-scan spectrum rows. The host shares one read-only subscription and serves the latest row on the screen WebSocket. `spectrum = off` disables the subscription. |
 | D8 | Hardware | Settled (coordinator, 2026-12-13): the terminal is an x86 host of the Gangleri class (the factory image builds and tests amd64; greybeard-ale-public docs/factory-image.md:11-15). A DRAWS Pi serves only as a radio head behind such a host, as on station Har (docs/deploy-station.md:433). It is not the terminal. |
 | D9 | Name on the screen | Settled (Alex, 2026-12-13: "steve has approved it"): the screen says "PC-ALE 2.0", with the lineage credit to Charles Brain and Steve Hajducek. |
 

@@ -143,6 +143,19 @@ test('Ask sends a safe snapshot, continues a thread and shows cited lines', asyn
   expect(stub.frames.some(frame => frame.cmd.startsWith('ale_call_'))).toBe(false)
 })
 
+test('station settings stop waterfall requests until the next session', async ({ page }) => {
+  stub.feed = { disabled: true, status: 'Waterfall off in station settings' }
+  await expect(page.getByTestId('visit')).toHaveText('Waterfall off')
+  const requests = () => stub.frames.filter(frame => frame.cmd === 'spectrum_latest').length
+  const count = requests()
+  stub.feed = null
+  stub.state = 'Scanning'
+  await expect(page.getByTestId('state')).toHaveText('Scanning')
+  expect(requests()).toBe(count)
+  await page.reload()
+  await expect(page.getByTestId('visit')).toContainText('No link-socket')
+})
+
 test('waterfall, quality, soundings and event alerts', async ({ page }) => {
   const ui = id => page.getByTestId(id)
   await expect(ui('visit')).toContainText('No link-socket')

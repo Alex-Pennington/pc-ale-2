@@ -30,6 +30,8 @@ pcale::Host::Host(const std::string& path) {
     if (!file) throw invalid("cannot open");
     const std::regex setting(R"re(^\s*emcon\s*=\s*(on|off|"on"|"off")\s*(#.*)?$)re");
     const std::regex exclusions(R"re(^\s*exclude-addresses\s*=\s*(?:"([^"]*)"|([^"#]*?))\s*(?:#.*)?$)re");
+    const std::regex spectrum(R"(^\s*spectrum\s*=\s*([^#]*?)\s*(?:#.*)?$)");
+    bool seen_spectrum = false;
     bool seen_exclusions = false;
     std::string config, line;
     bool seen_emcon = false;
@@ -40,6 +42,12 @@ pcale::Host::Host(const std::string& path) {
             if (seen_emcon) throw invalid("duplicate emcon");
             seen_emcon = true;
             set_emcon(match[1] == "on" || match[1] == "\"on\"");
+        } else if (std::regex_match(line, match, spectrum)) {
+            if (seen_spectrum) throw invalid("duplicate spectrum");
+            seen_spectrum = true;
+            if (match[1] == "off" || match[1] == "\"off\"") spectrum_enabled_ = false;
+            else if (match[1] != "on" && match[1] != "\"on\"")
+                throw invalid("expected spectrum = on or off");
         } else if (std::regex_match(line, match, exclusions)) {
             if (seen_exclusions) throw invalid("duplicate exclude-addresses");
             seen_exclusions = true;
@@ -133,7 +141,12 @@ std::string pcale::Host::handle(const std::string& line) {
     if (expected == "training") return pna::store_mismatch_reply(expected, "real");
     if (!expected.empty() && expected != "real")
         return pna::with_store_mode(R"({"ok":false,"error":"expect_store is real or training"})", "real");
-    if (cmd == "spectrum_latest") return pna::with_store_mode(spectrum_.latest(spectrum_path_), "real");
+    if (cmd == "spectrum_latest") {
+        if (!spectrum_enabled_)
+            return pna::with_store_mode(
+                R"({"ok":true,"disabled":true,"status":"Waterfall off in station settings"})", "real");
+        return pna::with_store_mode(spectrum_.latest(spectrum_path_), "real");
+    }
     return pna::with_store_mode(R"({"ok":false,"error":"not in PC-ALE"})", "real");
 }
 
