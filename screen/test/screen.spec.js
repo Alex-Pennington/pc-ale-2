@@ -5,7 +5,7 @@ test.use({ launchOptions: { executablePath: process.env.CHROMIUM_PATH } })
 let stub
 test.beforeEach(async ({ page }) => {
   stub = await start()
-  await page.goto('http://127.0.0.1:4101/')
+  await page.goto('http://127.0.0.1:' + stub.port + '/')
   await expect(page.getByTestId('state')).toHaveText('Idle')
 })
 test.afterEach(() => stub?.close())
@@ -37,6 +37,7 @@ test('Idle → Scanning → Incoming → Linked → End Call → Idle', async ({
   expect(frames('ale_call_confirm')).toHaveLength(0)
   await key('y')
   await expect(ui('state')).toHaveText('Linked')
+  await expect(ui('alerts')).toContainText('Linked')
   expect(frames('ale_call_confirm')).toMatchObject([{ prepare_id: 'AC-1', confirm: 'Y' }])
   await expect(ui('answer')).toBeDisabled()
   await expect(ui('title')).toHaveText('Active Call')
@@ -79,6 +80,7 @@ test('keyboard selection, cancelled call, AMD confirmation and outgoing call', a
   await key('y')
   await expect.poll(() => frames('ale_call_confirm')).toMatchObject([{ prepare_id: 'AC-3', confirm: 'Y' }])
   await expect(ui('state')).toHaveText('Linked')
+  await expect(ui('alerts')).toContainText('Linked')
   await key('e')
   await expect(ui('state')).toHaveText('Idle')
   await expect(ui('text')).toHaveValue('')
@@ -89,6 +91,7 @@ test('keyboard selection, cancelled call, AMD confirmation and outgoing call', a
   expect(frames('ale_call_confirm')).toHaveLength(1)
   await key('y')
   await expect(ui('state')).toHaveText('Linked')
+  await expect(ui('alerts')).toContainText('Linked')
 })
 
 test('settings, help and local decline', async ({ page }) => {
@@ -138,4 +141,36 @@ test('Ask sends a safe snapshot, continues a thread and shows cited lines', asyn
   await ui('submit').click()
   await expect(ui('reply')).toHaveText('Question refused.')
   expect(stub.frames.some(frame => frame.cmd.startsWith('ale_call_'))).toBe(false)
+})
+
+test('waterfall, quality, soundings and event alerts', async ({ page }) => {
+  const ui = id => page.getByTestId(id)
+  await expect(ui('visit')).toContainText('No link-socket')
+  await expect(ui('score')).toHaveText('31 (unknown)')
+  const spectrum = { channel: 'TEST', channel_hz: 0, window: 1, count: 1025, hz_per_bin: 3.90625,
+    bins: Array(1025).fill(-100), unit: 'dBFS', at: 1 }
+  spectrum.bins[192] = -30
+  stub.feed = { sequence: 1, spectrum }
+  await expect(ui('visit')).toContainText('TEST · 0 Hz')
+  const pixel = (x, y) => ui('waterfall').evaluate((c, [x, y]) =>
+    [...c.getContext('2d').getImageData(x, y, 1, 1).data], [x, y])
+  expect(await pixel(192, 0)).toEqual([255, 255, 24, 255])
+  stub.feed = { sequence: 2, spectrum: { ...spectrum, bins: Array(1025).fill(-110) } }
+  await expect.poll(() => pixel(192, 1)).toEqual([255, 255, 24, 255])
+  stub.feed = { sequence: 3, spectrum: { ...spectrum, window: 2, channel: 'NEXT' } }
+  await expect(ui('visit')).toContainText('NEXT')
+  expect(await pixel(192, 1)).toEqual([0, 0, 0, 0])
+  stub.feed = { status: 'Scanner not answering spectrum request' }
+  await expect(ui('visit')).toContainText('Scanner not answering')
+  const text = '  <TEST>   OK  '
+  stub.words = { last_word: { sinad: 12, signal_sinad_valid: true, signal_sinad_score: 30 },
+    transmissions: [{ kind: 'sounding', caller: 'TEST', channel: 'CH', start: 1, amd: [text] }] }
+  await expect(ui('messages')).toContainText('TESTReceived sound')
+  expect(await ui('messages').evaluate(el => el.textContent.endsWith('  <TEST>   OK  '))).toBe(true)
+  await expect(ui('score')).toHaveText('30/30')
+  await expect(ui('alerts')).toContainText('AMD received')
+  stub.failures = [{ state: 'failed', to: 'TEST', claim: 'fake' }]
+  await expect(ui('alerts')).toHaveText('Call failed · TEST')
+  stub.scanner = { reachable: true, scanner: { links: [{ state: 'linked', station: 'TEST' }] } }
+  await expect(ui('alerts')).toHaveText('Linked · TEST')
 })

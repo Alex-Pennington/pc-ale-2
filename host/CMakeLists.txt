@@ -10,11 +10,11 @@ set(PNA_ALE_ONLY ON CACHE BOOL "Build only the ALE library" FORCE)
 add_subdirectory(../phoenix_nest_mars/src/appliance-core appliance-core)
 
 get_filename_component(SCREEN_DIR "../screen" ABSOLUTE)
-add_executable(pcale-host main.cpp handler.cpp)
+add_executable(pcale-host main.cpp handler.cpp spectrum.cpp)
 target_compile_definitions(pcale-host PRIVATE DEFAULT_SCREEN_DIR="${SCREEN_DIR}")
 target_link_libraries(pcale-host PRIVATE pna_ale)
 
-add_executable(test_host test/test_host.cpp handler.cpp)
+add_executable(test_host test/test_host.cpp handler.cpp spectrum.cpp)
 target_link_libraries(test_host PRIVATE pna_ale)
 add_test(NAME host_t0 COMMAND test_host "${SCREEN_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/test/station.conf")
 set_tests_properties(host_t0 PROPERTIES TIMEOUT 15)

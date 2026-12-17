@@ -63,6 +63,8 @@ void test_commands(const pna::WebServer::Handler& handle) {
     CHECK(setup.at("setup_needed").type == Type::Bool && !setup.at("setup_needed").b);
     CHECK(setup.at("next").type == Type::String);
 
+    CHECK(read(R"({"cmd":"spectrum_latest"})").at("status").s == "No link-socket configured");
+    CHECK(!dispatch(R"({"cmd":"spectrum on"})").at("ok").b);
     const auto scanner = read(R"({"cmd":"scanner_status"})");
     CHECK(!scanner.at("source").b && scanner.at("scanner").type == Type::Null);
 
@@ -544,6 +546,46 @@ void test_calls(const std::filesystem::path& dir) {
     CHECK(lines == expected);
 }
 
+void test_spectrum(const std::string& path) {
+    int listener = socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    CHECK(listener >= 0 && path.size() < sizeof addr.sun_path);
+    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+    CHECK(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+    CHECK(listen(listener, 4) == 0);
+    pcale::Spectrum feed;
+    CHECK(pna::wait_readable(listener, 20) == 0);
+    feed.latest(path);
+    CHECK(pna::wait_readable(listener, 1000) == 1);
+    int fd = accept(listener, nullptr, nullptr);
+    std::string command;
+    CHECK(pna::read_some(fd, command) > 0 && command == "spectrum on\n");
+    std::string row = R"({"spectrum":{"channel":"TEST","window":1,"channel_hz":0,"at":1,"unit":"dBFS","count":1025,"hz_per_bin":3.90625,"bins":[0)";
+    for (int i = 0; i < 1024; ++i) row += ",-91.2";
+    row += "]}}\n";
+    std::string data = "{\"ok\":true}\n{\"spectrum\":{}}\n" + row + row;
+    CHECK(send(fd, data.data(), data.size(), MSG_NOSIGNAL) == (ssize_t)data.size());
+    auto await_reply = [&](const std::string& part) {
+        for (int i = 0; i < 200; ++i) {
+            auto reply = feed.latest(path);
+            if (reply.find(part) != std::string::npos) return reply;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        throw std::runtime_error("missing spectrum response " + part);
+    };
+    pna::JsonValue result;
+    CHECK(pna::parse_json(await_reply("\"sequence\":2"), result));
+    CHECK(result.obj.at("spectrum").obj.at("bins").arr.size() == 1025);
+    CHECK(pna::wait_readable(listener, 20) == 0);
+    // Stop polling. The reader must disconnect even if the scanner stays silent.
+    CHECK(pna::wait_readable(fd, 4000) == 1);
+    CHECK(pna::read_some(fd, command) == 0);
+    pna::close_fd(fd);
+    pna::close_fd(listener);
+    await_reply("Scanner not answering");
+}
+
 void test_stations(const std::string& root) {
     namespace fs = std::filesystem;
     std::string pattern = (fs::temp_directory_path() / "ale-XXXXXX").string();
@@ -554,6 +596,7 @@ void test_stations(const std::string& root) {
         ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); }
     } cleanup{dir};
 
+    test_spectrum((dir / "s").string());
     test_station_reads(dir);
     test_controller(dir, root);
     test_calls(dir);

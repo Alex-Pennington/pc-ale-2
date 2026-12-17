@@ -15,6 +15,7 @@
   <button data-testid="help">Help <kbd>H</kbd></button>
   <output data-testid="state">Connecting</output>
 </header>
+<div role="alert" data-testid="alerts"></div>
 <main>
   <div class="column">
     <section data-testid="incoming">
@@ -51,9 +52,16 @@
 <section data-testid="signal" class="row">
   <h2>Signal</h2>
   <span>Frequency <b data-testid="frequency"></b></span>
-  <span>SNR <b data-testid="snr"></b></span>
+  <span>Last word <b data-testid="snr"></b>Quality <span data-testid="score"></span></span>
   <span>SYNC <b data-testid="sync"></b></span>
-  <div class="waterfall">Waterfall · No spectrum feed</div>
+  <div class="waterfall">
+    Waterfall · <span data-testid="visit">Connecting</span>
+    <div class="plot">
+      <canvas data-testid="waterfall" width="1025" height="64" aria-label="Audio spectrum in dBFS, newest row at top"></canvas>
+      <div class="band">750–2500 Hz ALE</div>
+    </div>
+    <div class="axis"><span>0 Hz</span><span>4000 Hz</span></div>
+  </div>
 </section>
 <footer><output data-testid="notice"></output><span data-testid="health"></span><time data-testid="utc"></time></footer>
 <dialog data-testid="confirm">

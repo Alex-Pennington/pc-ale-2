@@ -30,16 +30,17 @@ export async function start() {
   function reply(req) {
     const linked = stub.state === 'Linked'
     switch (req.cmd) {
-      case 'scanner_status': return { view: stub.state.toLowerCase(), scanner: { state: stub.state.toLowerCase() } }
+      case 'spectrum_latest': return stub.feed || { status: 'No link-socket configured' }
+      case 'scanner_status': return stub.scanner || { view: stub.state.toLowerCase(), scanner: { state: stub.state.toLowerCase() } }
       case 'heard_stations': return { stations: [station, { ...station, address: 'K2DEF', favourite: false }] }
-      case 'word_feed': return {
+      case 'word_feed': return stub.words || {
         incoming: stub.state === 'Incoming' ? incoming : null,
         transmissions: stub.state === 'Idle' ? [] : [{ ...incoming, start: 3600, amd: ['CHECK IN'] }],
         last_word: { sinad: 17, channel: 'CH1' }
       }
       case 'station_health': return { clock: { wwv: { fix: true }, gps: { fresh: true, fix: true } }, health: { state: 'OK' } }
       case 'ale_calls': return { ale: { service: 'TEST' }, linked: linked ? [link] : [],
-        calls: linked ? [{ ...link, claim: 'C-1', state: 'linked', lqa: { rx_sinad: 15 } }] : [] }
+        calls: stub.failures || (linked ? [{ ...link, claim: 'C-1', state: 'linked', lqa: { rx_sinad: 15 } }] : []) }
       case 'ale_call_prepare':
         prepared = { ...req, id: 'AC-' + ++sequence }
         return { prepare_id: prepared.id, confirm: { to: req.to, channel: 'CH1' } }
@@ -66,6 +67,7 @@ export async function start() {
     frames.push(req)
     socket.send(JSON.stringify({ rid: req.rid, ok: true, ...reply(req) }))
   }))
-  await new Promise((resolve, reject) => server.once('error', reject).listen(4101, '127.0.0.1', resolve))
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
+  stub.port = server.address().port
   return stub
 }
