@@ -167,23 +167,23 @@ test('waterfall, quality, soundings and event alerts', async ({ page }) => {
   await expect(ui('visit')).toContainText('TEST · 0 Hz')
   const pixel = (x, y) => ui('waterfall').evaluate((c, [x, y]) =>
     [...c.getContext('2d').getImageData(x, y, 1, 1).data], [x, y])
-  expect(await pixel(192, 0)).toEqual([255, 255, 24, 255])
+  // The first row of a visit is tinted gold: the separator that carries signal.
+  const tinted = [255, 226, 93, 255]
+  expect(await pixel(192, 0)).toEqual(tinted)
   stub.feed = { sequence: 2, spectrum: { ...spectrum, bins: Array(1025).fill(-110) } }
-  await expect.poll(() => pixel(192, 1)).toEqual([255, 255, 24, 255])
+  await expect.poll(() => pixel(192, 1)).toEqual(tinted)
   stub.feed = { sequence: 3, spectrum: { ...spectrum, window: 2, channel: 'NEXT' } }
   await expect(ui('visit')).toContainText('NEXT')
-  // History survives the channel change: label block, separator row, then the earlier rows.
-  await expect.poll(() => pixel(192, 17)).toEqual([255, 255, 24, 255])
-  expect(await pixel(600, 15)).toEqual([255, 207, 139, 255])
+  // History survives the channel change and nothing is inserted: the new row is the separator
+  // (tinted gold), and the earlier rows sit one row down each, exactly as without a change.
+  await expect.poll(() => pixel(600, 0).then(p => p[0] > 140 && p[1] > 120)).toBe(true)
+  expect(await pixel(600, 1)).toEqual((await pixel(600, 1)).map((v, i) => i === 3 ? 255 : Math.min(v, 90)))
+  expect(await pixel(192, 2)).toEqual(tinted)
   expect(await ui('waterfall').evaluate(c => c.height)).toBeGreaterThanOrEqual(200)
-  expect(await ui('waterfall').evaluate(c => {
-    const data = c.getContext('2d').getImageData(0, 1, 200, 13).data
-    return data.some((v, i) => i % 4 === 0 && v > 150)
-  })).toBe(true)
   stub.feed = { status: 'Scanner not answering spectrum request' }
   await expect(ui('visit')).toContainText('Scanner not answering')
   // A transient status keeps the waterfall history.
-  expect(await pixel(192, 17)).toEqual([255, 255, 24, 255])
+  expect(await pixel(192, 2)).toEqual(tinted)
   const text = '  <TEST>   OK  '
   stub.words = { last_word: { sinad: 12, signal_sinad_valid: true, signal_sinad_score: 30 },
     transmissions: [{ kind: 'sounding', caller: 'TEST', channel: 'CH', start: 1, amd: [text] }] }
@@ -195,6 +195,41 @@ test('waterfall, quality, soundings and event alerts', async ({ page }) => {
   await expect(ui('alerts')).toHaveText('Call failed · TEST')
   stub.scanner = { reachable: true, scanner: { links: [{ state: 'linked', station: 'TEST' }] } }
   await expect(ui('alerts')).toHaveText('Linked · TEST')
+})
+
+test('rapid channel changes leave the waterfall mostly signal rows, with sparse labels', async ({ page }) => {
+  const ui = id => page.getByTestId(id)
+  const spectrum = { channel: 'C0', channel_hz: 0, window: 0, count: 1025, hz_per_bin: 3.90625,
+    bins: Array(1025).fill(-100), unit: 'dBFS', at: 1 }
+  spectrum.bins[600] = -30
+  let sequence = 0
+  for (let change = 0; change < 5; change++) {
+    for (let n = 0; n < 2; n++) {
+      stub.feed = { sequence: ++sequence, spectrum: { ...spectrum, window: change, channel: 'C' + change } }
+      await expect(ui('visit')).toContainText('C' + change)
+      await page.waitForTimeout(300)
+    }
+  }
+  // 10 rows, 5 of them separators that still carry signal; a label overlays at most one 16-row span.
+  const stats = await ui('waterfall').evaluate(c => {
+    const data = c.getContext('2d').getImageData(0, 0, c.width, 40).data
+    const at = (x, y) => [...data.slice(4 * (y * c.width + x), 4 * (y * c.width + x) + 3)]
+    let signal = 0, other = 0, labelRows = 0, separators = 0
+    for (let y = 0; y < 10; y++) {
+      if (at(600, y)[1] > 200) signal++
+      else other++
+      if (at(900, y)[0] > 140 && at(900, y)[1] > 120) separators++
+    }
+    for (let y = 0; y < 40; y++)
+      if (Array.from({ length: 80 }, (_, x) => at(x, y).join()).includes('255,207,139')) labelRows++
+    const below = Array.from({ length: 4 }, (_, i) => at(600, 10 + i)[1]).every(v => v === 0)
+    return { signal, other, separators, labelRows, below }
+  })
+  expect(stats.signal).toBe(10)
+  expect(stats.separators).toBe(5)
+  expect(stats.below).toBe(true)
+  expect(stats.labelRows).toBeGreaterThan(0)
+  expect(stats.labelRows).toBeLessThanOrEqual(11) // one 10 px label, none stacked
 })
 
 test('Heard sorts live readings and selects the contact for a call', async ({ page }) => {

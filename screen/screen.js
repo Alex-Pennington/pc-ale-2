@@ -13,8 +13,7 @@ let previousMessages, previousStations, reading = false
 const canvas = ui.waterfall
 const ctx = canvas.getContext('2d')
 const pixels = ctx.createImageData(canvas.width, 1)
-let visit, sequence, spectrumTimer, floor, peak
-const BOUNDARY = 15
+let pendingLabel, visit, sequence, spectrumTimer, floor, peak
 
 // Live TONE BAR above the waterfall, after Steve Hajducek's MARS-ALE display: one bar per 125 Hz
 // FFT bin 1..27 (125-3375 Hz), black background; bins 6..20 (750-2500 Hz, the ALE band) green,
@@ -58,21 +57,31 @@ function clearTones() {
   tctx.clearRect(0, 0, tones.width, tones.height)
 }
 
-// A channel change keeps the history: insert a labelled block, ending in a 1 px separator line.
-function boundary(label) {
-  ctx.drawImage(canvas, 0, BOUNDARY)
-  ctx.fillStyle = '#060c09'
-  ctx.fillRect(0, 0, canvas.width, BOUNDARY - 1)
+// A channel change keeps the history and displaces nothing: the new channel's first row is the
+// separator, its pixels mixed 60% with gold (MARK_MIX), so it is a gold line that still carries
+// signal. A label is an overlay baked into the bitmap just below that row, so it scrolls with the
+// data, and only when LABEL_GAP rows have scrolled since the previous label.
+const LABEL_GAP = 16, GOLD = [255, 207, 139], MARK_MIX = 0.6
+let rowsSinceLabel = Infinity, marked = false
+
+function drawLabel(label) {
+  if (rowsSinceLabel < LABEL_GAP) return
+  rowsSinceLabel = 0
+  ctx.font = 'bold 10px monospace'
+  ctx.textBaseline = 'top'
+  ctx.lineWidth = 2
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = '#060c09'
+  ctx.strokeText(label, 4, 2)
   ctx.fillStyle = '#ffcf8b'
-  ctx.fillRect(0, BOUNDARY - 1, canvas.width, 1)
-  ctx.font = 'bold 12px monospace'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(label, 4, (BOUNDARY - 1) / 2)
+  ctx.fillText(label, 4, 2)
 }
 
 // A status reply keeps the history; only Waterfall off and a new session clear it.
 function resetWaterfall(status, prefix = 'Waterfall · ') {
   visit = sequence = undefined
+  rowsSinceLabel = Infinity
+  marked = false
   clearTones()
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   ui.visit.textContent = prefix + status
@@ -102,7 +111,8 @@ async function waterfall() {
     if (visit !== id) {
       const label = row.channel + (row.channel_hz ? ' ' + (row.channel_hz / 1e6).toFixed(3) + ' MHz' : '')
       ui.visit.textContent = row.channel + ' · ' + row.channel_hz + ' Hz · dBFS'
-      boundary(label)
+      pendingLabel = label
+      marked = true
       visit = id
       held = []
     }
@@ -120,9 +130,14 @@ async function waterfall() {
       pixels.data[4 * k + 1] = 290 * level
       pixels.data[4 * k + 2] = 24 + 240 * Math.min(level, 1 - level)
       pixels.data[4 * k + 3] = 255
+      if (marked) for (let c = 0; c < 3; c++)
+        pixels.data[4 * k + c] = Math.round(MARK_MIX * GOLD[c] + (1 - MARK_MIX) * pixels.data[4 * k + c])
     }
     ctx.drawImage(canvas, 0, 1)
+    rowsSinceLabel++
     ctx.putImageData(pixels, 0, 0)
+    if (marked) drawLabel(pendingLabel)
+    marked = false
     drawTones(row, row.channel)
   } catch (error) {
     showStatus(error.message)
