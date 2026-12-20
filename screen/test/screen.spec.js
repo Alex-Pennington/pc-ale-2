@@ -172,9 +172,18 @@ test('waterfall, quality, soundings and event alerts', async ({ page }) => {
   await expect.poll(() => pixel(192, 1)).toEqual([255, 255, 24, 255])
   stub.feed = { sequence: 3, spectrum: { ...spectrum, window: 2, channel: 'NEXT' } }
   await expect(ui('visit')).toContainText('NEXT')
-  expect(await pixel(192, 1)).toEqual([0, 0, 0, 0])
+  // History survives the channel change: label block, separator row, then the earlier rows.
+  await expect.poll(() => pixel(192, 17)).toEqual([255, 255, 24, 255])
+  expect(await pixel(600, 15)).toEqual([255, 207, 139, 255])
+  expect(await ui('waterfall').evaluate(c => c.height)).toBeGreaterThanOrEqual(200)
+  expect(await ui('waterfall').evaluate(c => {
+    const data = c.getContext('2d').getImageData(0, 1, 200, 13).data
+    return data.some((v, i) => i % 4 === 0 && v > 150)
+  })).toBe(true)
   stub.feed = { status: 'Scanner not answering spectrum request' }
   await expect(ui('visit')).toContainText('Scanner not answering')
+  // A transient status keeps the waterfall history.
+  expect(await pixel(192, 17)).toEqual([255, 255, 24, 255])
   const text = '  <TEST>   OK  '
   stub.words = { last_word: { sinad: 12, signal_sinad_valid: true, signal_sinad_score: 30 },
     transmissions: [{ kind: 'sounding', caller: 'TEST', channel: 'CH', start: 1, amd: [text] }] }
@@ -258,4 +267,64 @@ test('LQA clears readings and shows the controller error on receive-only station
   await expect(rows).toHaveCount(0)
   await expect(page.getByTestId('lqaPoll')).toHaveText('—')
   await expect(page.getByTestId('lqaSelect')).toHaveText('—')
+})
+
+test('tone bars sit above the waterfall, hold and decay, and turn orange on a fresh word', async ({ page }) => {
+  const ui = id => page.getByTestId(id)
+  const tones = ui('tones').boundingBox()
+  const wf = ui('waterfall').boundingBox()
+  const plot = await tones
+  expect(plot.y + plot.height).toBeLessThanOrEqual((await wf).y + 1)
+  expect(plot.width).toBeCloseTo((await wf).width, 0)
+  expect(plot.height).toBeGreaterThanOrEqual(90)
+  expect(plot.height).toBeLessThanOrEqual(110)
+  const pixel = (x, y) => ui('tones').evaluate((c, [x, y]) =>
+    [...c.getContext('2d').getImageData(x, y, 1, 1).data], [x, y])
+  const GREEN = [40, 220, 60, 255], ORANGE = [255, 110, 20, 255], YELLOW = [240, 220, 40, 255]
+  const row = (sequence, bins) => ({ sequence, spectrum: { channel: 'TEST', channel_hz: 0, window: 1,
+    count: 1025, hz_per_bin: 3.90625, bins, unit: 'dBFS', at: sequence } })
+  const loud = Array(1025).fill(-100)
+  loud[256] = -30 // 1000 Hz, bar 8: x = 256
+  loud[64] = -30 // 250 Hz, bar 2: out of band
+  stub.words = { last_word: { sinad: 12, channel: 'TEST', unix: 1 }, transmissions: [] }
+  stub.feed = row(1, loud)
+  await expect.poll(() => pixel(256, 95)).toEqual(GREEN)
+  expect(await pixel(256, 20)).toEqual(GREEN) // strong: about 87 px of 100
+  expect(await pixel(64, 95)).toEqual(YELLOW)
+  expect(await pixel(224, 2)).toEqual([0, 0, 0, 255]) // bar 7 is short
+  // Quiet rows keep arriving: the hold falls over several rows, not at once.
+  const barHeight = () => ui('tones').evaluate(c => {
+    const data = c.getContext('2d').getImageData(256, 0, 1, 100).data
+    let top = 100
+    while (top > 0 && data[4 * (top - 1) + 1] > 0) top--
+    return 100 - top
+  })
+  expect(await barHeight()).toBeGreaterThan(80)
+  let n = 100
+  Object.defineProperty(stub, 'feed', { configurable: true, get: () => row(++n, Array(1025).fill(-100)) })
+  const seen = new Set()
+  for (let i = 0; i < 80 && !(seen.size > 2 && await barHeight() < 25); i++) {
+    seen.add(await barHeight())
+    await page.waitForTimeout(50)
+  }
+  expect(Math.max(...[...seen].filter(h => h < 80))).toBeGreaterThan(30) // passed through mid heights
+  expect(await barHeight()).toBeLessThan(25)
+  Object.defineProperty(stub, 'feed', { configurable: true, writable: true, value: row(2, Array(1025).fill(-100)) })
+  // A new word on this channel turns the ALE tone bars orange; odd bins stay green.
+  stub.words = { last_word: { sinad: 12, channel: 'TEST', unix: 2 }, transmissions: [] }
+  await page.waitForTimeout(1300)
+  stub.feed = row(3, loud)
+  await expect.poll(() => pixel(256, 95)).toEqual(ORANGE)
+  const odd = Array(1025).fill(-100)
+  odd[224] = -30 // bar 7, 875 Hz
+  stub.feed = row(4, odd)
+  await expect.poll(() => pixel(224, 95)).toEqual(GREEN)
+  // Word sync lapses after about two seconds.
+  await page.waitForTimeout(2200)
+  stub.feed = row(5, loud)
+  await expect.poll(() => pixel(256, 95)).toEqual(GREEN)
+  // Waterfall off clears the bars.
+  stub.feed = { disabled: true, status: 'Waterfall off in station settings' }
+  await expect(ui('visit')).toHaveText('Waterfall off')
+  await expect.poll(() => pixel(256, 95)).toEqual([0, 0, 0, 0])
 })

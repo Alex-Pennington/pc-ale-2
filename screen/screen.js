@@ -13,12 +13,75 @@ let previousMessages, previousStations, reading = false
 const canvas = ui.waterfall
 const ctx = canvas.getContext('2d')
 const pixels = ctx.createImageData(canvas.width, 1)
-let visit, sequence, spectrumTimer
+let visit, sequence, spectrumTimer, floor, peak
+const BOUNDARY = 15
 
+// Live TONE BAR above the waterfall, after Steve Hajducek's MARS-ALE display: one bar per 125 Hz
+// FFT bin 1..27 (125-3375 Hz), black background; bins 6..20 (750-2500 Hz, the ALE band) green,
+// the even ones (6,8..20) are the 8 ALE tones and turn orange while a word is being decoded on
+// this channel; other bins yellow. The bars are built from the waterfall's own spectrum row: the
+// bins within +-62.5 Hz of k*125 Hz are summed as power (the band power a 125 Hz FFT bin would
+// show). Bar x is bin * 32 px, the waterfall's x for the same frequency (1025 px = 0-4000 Hz).
+//
+// Scale: fixed 80 dB full scale, TONE_FLOOR..TONE_FLOOR+80 dBFS of band power, over the canvas
+// height (Steve's 40*log10(magnitude) is 2 px/dB; this keeps his absolute, non-adaptive feel).
+// Hold: fast attack, slow decay as in Steve's per-bin follow, but his per-block constants assume
+// many FFT blocks a second. At about 10 rows/s each row keeps TONE_DECAY of the held power and
+// adds (1 - TONE_DECAY) of the new: 0.75 per row falls 40 dB in about 3 s.
+const tones = ui.tones
+const tctx = tones.getContext('2d')
+const TONE_FLOOR = -100, TONE_SPAN = 80, TONE_DECAY = 0.75, SYNC_MS = 2000
+const TONE_COLOURS = { band: '#28dc3c', sync: '#ff6e14', out: '#f0dc28' }
+let held = [], wordKey, wordAt, wordChannel
+
+function drawTones(row, channel) {
+  const power = row.bins.map(bin => 10 ** (bin / 10))
+  const synced = wordAt !== undefined && performance.now() - wordAt < SYNC_MS && wordChannel === channel
+  tctx.fillStyle = '#000'
+  tctx.fillRect(0, 0, tones.width, tones.height)
+  const per = 125 / row.hz_per_bin
+  for (let k = 1; k <= 27; k++) {
+    let sum = 0
+    for (let i = Math.ceil((k * 125 - 62.5) / row.hz_per_bin); i < (k * 125 + 62.5) / row.hz_per_bin; i++)
+      sum += power[i] || 0
+    held[k] = held[k] === undefined || sum > held[k] ? sum : TONE_DECAY * held[k] + (1 - TONE_DECAY) * sum
+    const db = 10 * Math.log10(Math.max(held[k], 1e-12))
+    const height = Math.round(Math.max(0, Math.min(1, (db - TONE_FLOOR) / TONE_SPAN)) * tones.height)
+    tctx.fillStyle = k < 6 || k > 20 ? TONE_COLOURS.out
+      : synced && k % 2 === 0 ? TONE_COLOURS.sync : TONE_COLOURS.band
+    tctx.fillRect(Math.round(k * per) - 15, tones.height - height, 30, height)
+  }
+}
+
+function clearTones() {
+  held = []
+  tctx.clearRect(0, 0, tones.width, tones.height)
+}
+
+// A channel change keeps the history: insert a labelled block, ending in a 1 px separator line.
+function boundary(label) {
+  ctx.drawImage(canvas, 0, BOUNDARY)
+  ctx.fillStyle = '#060c09'
+  ctx.fillRect(0, 0, canvas.width, BOUNDARY - 1)
+  ctx.fillStyle = '#ffcf8b'
+  ctx.fillRect(0, BOUNDARY - 1, canvas.width, 1)
+  ctx.font = 'bold 12px monospace'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(label, 4, (BOUNDARY - 1) / 2)
+}
+
+// A status reply keeps the history; only Waterfall off and a new session clear it.
 function resetWaterfall(status, prefix = 'Waterfall · ') {
   visit = sequence = undefined
+  clearTones()
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   ui.visit.textContent = prefix + status
+}
+
+function showStatus(status) {
+  sequence = undefined
+  clearTones()
+  ui.visit.textContent = 'Waterfall · ' + status
 }
 
 async function waterfall() {
@@ -32,18 +95,27 @@ async function waterfall() {
     const row = reply.spectrum
     if (!row) {
       delay = 400
-      return resetWaterfall(reply.status)
+      return showStatus(reply.status)
     }
     if (sequence === reply.sequence) return
     const id = JSON.stringify([row.window, row.channel, row.channel_hz])
     if (visit !== id) {
-      resetWaterfall(row.channel + ' · ' + row.channel_hz + ' Hz · dBFS')
+      const label = row.channel + (row.channel_hz ? ' ' + (row.channel_hz / 1e6).toFixed(3) + ' MHz' : '')
+      ui.visit.textContent = row.channel + ' · ' + row.channel_hz + ' Hz · dBFS'
+      boundary(label)
       visit = id
+      held = []
     }
     sequence = reply.sequence
-    // One pixel per bin. Map -110 to -30 dBFS from dark blue through green to gold.
+    // Adaptive contrast: the floor follows the mean slowly, the peak attacks fast and decays slowly.
+    const mean = row.bins.reduce((sum, bin) => sum + bin, 0) / row.count
+    const max = Math.max(...row.bins)
+    floor = floor === undefined ? mean : 0.97 * floor + 0.03 * mean
+    peak = peak === undefined ? max : peak + (max > peak ? 0.2 : 0.002) * (max - peak)
+    const range = Math.max(20, peak - floor)
+    // One pixel per bin, dark blue through green to gold.
     for (let k = 0; k < row.count; k++) {
-      const level = Math.max(0, Math.min(1, (row.bins[k] + 110) / 80))
+      const level = Math.max(0, Math.min(1, (row.bins[k] - floor) / range))
       pixels.data[4 * k] = 510 * (level - 0.5)
       pixels.data[4 * k + 1] = 290 * level
       pixels.data[4 * k + 2] = 24 + 240 * Math.min(level, 1 - level)
@@ -51,8 +123,9 @@ async function waterfall() {
     }
     ctx.drawImage(canvas, 0, 1)
     ctx.putImageData(pixels, 0, 0)
+    drawTones(row, row.channel)
   } catch (error) {
-    resetWaterfall(error.message)
+    showStatus(error.message)
     delay = 1000
   } finally {
     if (polling && delay !== null) spectrumTimer = setTimeout(waterfall, delay)
@@ -266,6 +339,14 @@ function render(scanner, calls, words, heard, station) {
   ui.frequency.textContent = Number.isFinite(hz) ? (hz / 1e6).toFixed(4) + ' MHz'
     : '— · ' + (active?.channel || incoming?.channel || channels || words.last_word?.channel || 'No channel')
   const word = words.last_word
+  // Word sync for the tone bars: a newly seen last_word (unix time, channel, window), timed on
+  // arrival here so host and browser clocks need not agree. The first word seen is not new.
+  const key = word ? JSON.stringify([word.unix, word.channel, word.window]) : null
+  if (key !== wordKey) {
+    if (wordKey !== undefined && word) wordAt = performance.now()
+    wordKey = key
+    wordChannel = word?.channel
+  }
   ui.snr.textContent = 'SINAD ' + db(word?.sinad) +
     (Number.isFinite(word?.snr) ? ' · SNR ' + db(word.snr) : '')
   const score = word?.signal_sinad_score
