@@ -172,7 +172,14 @@ test('waterfall, quality, soundings and event alerts', async ({ page }) => {
   await expect.poll(() => pixel(192, 1)).toEqual([255, 255, 24, 255])
   stub.feed = { sequence: 3, spectrum: { ...spectrum, window: 2, channel: 'NEXT' } }
   await expect(ui('visit')).toContainText('NEXT')
-  expect(await pixel(192, 1)).toEqual([0, 0, 0, 0])
+  // History survives the channel change: label block, separator row, then the earlier rows.
+  await expect.poll(() => pixel(192, 17)).toEqual([255, 255, 24, 255])
+  expect(await pixel(600, 15)).toEqual([255, 207, 139, 255])
+  expect(await ui('waterfall').evaluate(c => c.height)).toBeGreaterThanOrEqual(200)
+  expect(await ui('waterfall').evaluate(c => {
+    const data = c.getContext('2d').getImageData(0, 1, 200, 13).data
+    return data.some((v, i) => i % 4 === 0 && v > 150)
+  })).toBe(true)
   stub.feed = { status: 'Scanner not answering spectrum request' }
   await expect(ui('visit')).toContainText('Scanner not answering')
   const text = '  <TEST>   OK  '

@@ -13,7 +13,20 @@ let previousMessages, previousStations, reading = false
 const canvas = ui.waterfall
 const ctx = canvas.getContext('2d')
 const pixels = ctx.createImageData(canvas.width, 1)
-let visit, sequence, spectrumTimer
+let visit, sequence, spectrumTimer, floor, peak
+const BOUNDARY = 15
+
+// A channel change keeps the history: insert a labelled block, ending in a 1 px separator line.
+function boundary(label) {
+  ctx.drawImage(canvas, 0, BOUNDARY)
+  ctx.fillStyle = '#060c09'
+  ctx.fillRect(0, 0, canvas.width, BOUNDARY - 1)
+  ctx.fillStyle = '#ffcf8b'
+  ctx.fillRect(0, BOUNDARY - 1, canvas.width, 1)
+  ctx.font = 'bold 12px monospace'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(label, 4, (BOUNDARY - 1) / 2)
+}
 
 function resetWaterfall(status, prefix = 'Waterfall · ') {
   visit = sequence = undefined
@@ -37,13 +50,21 @@ async function waterfall() {
     if (sequence === reply.sequence) return
     const id = JSON.stringify([row.window, row.channel, row.channel_hz])
     if (visit !== id) {
-      resetWaterfall(row.channel + ' · ' + row.channel_hz + ' Hz · dBFS')
+      const label = row.channel + (row.channel_hz ? ' ' + (row.channel_hz / 1e6).toFixed(3) + ' MHz' : '')
+      ui.visit.textContent = row.channel + ' · ' + row.channel_hz + ' Hz · dBFS'
+      boundary(label)
       visit = id
     }
     sequence = reply.sequence
-    // One pixel per bin. Map -110 to -30 dBFS from dark blue through green to gold.
+    // Adaptive contrast: the floor follows the mean slowly, the peak attacks fast and decays slowly.
+    const mean = row.bins.reduce((sum, bin) => sum + bin, 0) / row.count
+    const max = Math.max(...row.bins)
+    floor = floor === undefined ? mean : 0.97 * floor + 0.03 * mean
+    peak = peak === undefined ? max : peak + (max > peak ? 0.2 : 0.002) * (max - peak)
+    const range = Math.max(20, peak - floor)
+    // One pixel per bin, dark blue through green to gold.
     for (let k = 0; k < row.count; k++) {
-      const level = Math.max(0, Math.min(1, (row.bins[k] + 110) / 80))
+      const level = Math.max(0, Math.min(1, (row.bins[k] - floor) / range))
       pixels.data[4 * k] = 510 * (level - 0.5)
       pixels.data[4 * k + 1] = 290 * level
       pixels.data[4 * k + 2] = 24 + 240 * Math.min(level, 1 - level)
