@@ -67,3 +67,32 @@ CVad source and the library's PC-ALE VX source. README and plan §5a describe th
 - pc-ale-2#5: raise the modem-core gaps (sounding TX, LP, DTM/DBM, TX drive, CVad) upstream.
   Needs Alex's word for public filing.
 - pc-ale-2#6: full image build and QEMU boot on the new pin.
+
+## 2026-12-22 — Codex pool job (issue #6, image build and boot on the mARScom pin)
+
+**Blocked at preflight on `munin`** at `94cdd72`. The worker could neither read
+nor write `/dev/kvm`. The existence check exited 0, and the read and write
+checks each exited 1. `ls -l /dev/kvm` and `id -nG` both exited 0.
+The device was `crw-rw----+`, owned by `root:kvm`, and the worker's groups
+did not include `kvm`.
+
+```bash
+export TMPDIR="$PWD/build/tmp"
+mkdir -p "$TMPDIR"
+for flag in -e -r -w; do test "$flag" /dev/kvm; echo "$flag $?"; done
+awk '/^MemAvailable:/ {print; exit ($2 < 16777216)}' /proc/meminfo; echo "ram $?"
+df -B1 --output=avail build | awk 'NR==2 {print; exit ($1 < 32212254720)}'; echo "disk $?"
+for tool in qemu-system-x86_64 qemu-img ssh python3; do command -v "$tool"; echo "$tool $?"; done
+find /usr/share -iname '*ovmf*4m*.fd' -print; echo "firmware search $?"
+ls -l /dev/kvm
+id -nG
+```
+
+The RAM and disk checks both exited 0 with 30,009,552 KiB available RAM
+and 235,625,025,536 bytes free on the build filesystem. All four tool
+lookups exited 0. The firmware search exited 0 and found
+`OVMF_CODE_4M.fd` and `OVMF_VARS_4M.fd` under `/usr/share/OVMF/`.
+
+Stopped before assembly and Chromium download. No package versions or
+hashes were collected. Staging, image build and QEMU boot did not run.
+Issue #6 remains open pending a run with read/write access to KVM.
