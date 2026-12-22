@@ -7,7 +7,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 enable_testing()
 
 set(PNA_ALE_ONLY ON CACHE BOOL "Build only the ALE library" FORCE)
-add_subdirectory(../phoenix_nest_mars/src/appliance-core appliance-core)
+# The ALE library from the mARScom index pins: run scripts/assemble-marscom.sh first.
+set(PCALE_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build/marscom/station-core/P/src/appliance-core"
+    CACHE PATH "Assembled appliance-core (scripts/assemble-marscom.sh)")
+if(NOT EXISTS "${PCALE_CORE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "No appliance-core at ${PCALE_CORE_DIR}: run scripts/assemble-marscom.sh")
+endif()
+add_subdirectory("${PCALE_CORE_DIR}" appliance-core)
 
 get_filename_component(SCREEN_DIR "../screen" ABSOLUTE)
 add_executable(pcale-host main.cpp handler.cpp spectrum.cpp)

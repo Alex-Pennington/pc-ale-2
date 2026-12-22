@@ -22,7 +22,7 @@ function inspect(dir) {
 }
 inspect('.')
 console.log('Offline check passed')
-const api = JSON.parse(readFileSync('../greybeard-ale-public/apps/gale-web/src/core/core-api.json'))
+const api = JSON.parse(readFileSync('../build/marscom/station/apps/gale-web/src/core/core-api.json'))
 for (const cmd of Object.values(commands)) {
   assert.ok(Object.hasOwn(api.commands, cmd) || ['help_ask', 'spectrum_latest'].includes(cmd), cmd)
 }

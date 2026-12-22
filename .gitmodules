@@ -2,11 +2,36 @@
 	path = .ai-rules
 	url = https://github.com/Alex-Pennington/greybeard-ai-rules
 	branch = project/pc-ale-2
-[submodule "greybeard-ale-public"]
-	path = greybeard-ale-public
+[submodule "marscom/mARScom"]
+	path = marscom/mARScom
+	url = https://github.com/Alex-Pennington/mARScom
+[submodule "marscom/mARScom-station"]
+	path = marscom/mARScom-station
+	url = https://github.com/Alex-Pennington/mARScom-station
+[submodule "marscom/mARScom-web"]
+	path = marscom/mARScom-web
+	url = https://github.com/Alex-Pennington/mARScom-web
+[submodule "marscom/mARScom-network"]
+	path = marscom/mARScom-network
+	url = https://github.com/Alex-Pennington/mARScom-network
+[submodule "marscom/mARScom-apps"]
+	path = marscom/mARScom-apps
+	url = https://github.com/Alex-Pennington/mARScom-apps
+[submodule "marscom/mARScom-link"]
+	path = marscom/mARScom-link
+	url = https://github.com/Alex-Pennington/mARScom-link
+[submodule "marscom/mARScom-modem"]
+	path = marscom/mARScom-modem
+	url = https://github.com/Alex-Pennington/mARScom-modem
+[submodule "marscom/mARScom-audit"]
+	path = marscom/mARScom-audit
+	url = https://github.com/Alex-Pennington/mARScom-audit
+[submodule "marscom/mARScom-contracts"]
+	path = marscom/mARScom-contracts
+	url = https://github.com/Alex-Pennington/mARScom-contracts
+[submodule "marscom/greybeard-ale-public"]
+	path = marscom/greybeard-ale-public
 	url = https://github.com/Alex-Pennington/greybeard-ale-public
-	branch = main
-[submodule "phoenix_nest_mars"]
-	path = phoenix_nest_mars
+[submodule "marscom/phoenix_nest_mars"]
+	path = marscom/phoenix_nest_mars
 	url = https://github.com/Alex-Pennington/phoenix_nest_mars
-	branch = feat/appliance-core

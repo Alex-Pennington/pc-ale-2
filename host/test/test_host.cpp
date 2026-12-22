@@ -49,7 +49,9 @@ void test_commands(const pna::WebServer::Handler& handle) {
     CHECK(status.at("emcon").type == Type::Bool && status.at("emcon").b);
     CHECK(status.at("on_duty").type == Type::String && status.at("on_duty").s.empty());
     CHECK(status.at("net").s.empty() && status.at("next_net").type == Type::Null);
-    for (auto field : {"cap", "link", "clock", "keying"}) CHECK(status.at(field).is_object());
+    // phoenix_nest_mars #66 (2026-12-15): status.cap became status.usage, counts only.
+    CHECK(!status.count("cap"));
+    for (auto field : {"usage", "link", "clock", "keying"}) CHECK(status.at(field).is_object());
     for (auto field : {"store_mode", "station", "modem", "sending"})
         CHECK(status.at(field).type == Type::String);
     for (auto field : {"queued", "sent", "delivered", "acked", "failed", "received", "unacked", "held",
