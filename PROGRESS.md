@@ -174,3 +174,36 @@ development).
 **Decided (Alex).** The snapshot publisher is deferred: it is not publicly available yet, and #9
 waits with it. The PC-ALE box image is deferred until its plan is reviewed. Both are recorded in
 `docs/plan.md` (above §10), `docs/snapshot.md` and `image/README.md`. No code changed.
+
+## 2026-12-23 — pool job web-1222-d462 (wrap)
+
+**What changed this session.** All of it is on `main` (37a81d7), listed in the entries above:
+the mARScom pin and feature audit (PR #7, lead's work), #6 verified (PR #10), #4 delivered
+(PR #11), the snapshot publisher and box image deferred (PR #12). Since the #4 entry, #5 is filed
+on the mARScom repositories (Alex's OK): mARScom-link#11 sounding transmit, #12 linking
+protection, #13 DTM and DBM, #14 channel busy, #15 CVad, and mARScom-station#56 per-channel TX
+drive. pc-ale-2#5 is closed with links to them.
+
+**Verified**, on munin with the tree at `main` 37a81d7, Node 22.24.0:
+- `bash -n` on `scripts/*.sh`, `image/stage.sh`, `image/test/qemu-boot.sh`: exit 0 each.
+- `scripts/build-host.sh`: `100% tests passed, 0 tests failed out of 4`, `build-host: OK`.
+- `scripts/build-core.sh`: `build-core: OK cb41ec76…`. `scripts/build-ale.sh`: `100% tests
+  passed, 0 tests failed out of 2`.
+- `python3 scripts/test_p4.py`: `Ran 14 tests`, `OK`.
+- `node host/test/gale-web.mjs`: `23 live reads passed`, `gale-web contract passed`.
+- `cd screen && npm test`: offline check, contract check for 17 commands, `16 passed`.
+  `node test/run.mjs --real`: `1 passed, 2 skipped` (the existing fixmes).
+- `node --test tools/pcale-snapshot.test.mjs`: pass 5, fail 0.
+
+**Next.**
+- P7, Alex's evaluation of the host and screen.
+- pc-ale-2#9 stays open, deferred with the snapshot publisher (Alex). The fix when it returns: ship
+  the unit disabled, as `docs/snapshot.md` says.
+- The box image waits for its plan's review (Alex). Add a guest check that no enabled unit is stuck
+  in auto-restart when the image work resumes.
+- The smaller audit gaps, after P7: clear LQA, engineering window, modem reset, GPS state, log view.
+- Each mARScom issue above, when it lands and reaches the index pin, is exposed the way #4 was.
+
+**Sessions started:** Codex pool jobs codex-pcale-boot6-1222-435e and codex-pcale-boot6b-1223-59ae
+(finished; no /dev/kvm access, then a 2 GiB memory limit). do-compute ondemand-1 (destroyed,
+$0.25, confirmed gone). No workers running.
