@@ -1,5 +1,8 @@
 # Publishing a PC-ALE snapshot
 
+**Deferred (Alex, 2026-12-23): not publicly available yet.** Nothing more is built on it for now.
+The image enables the unit by mistake, so it restart-loops at boot (#9). That waits with it.
+
 Run with Node 20. The client uses the built-in HTTP upgrade and a minimal
 RFC 6455 client over the TCP socket. It needs no npm packages or experimental flags.
 

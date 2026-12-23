@@ -1,5 +1,8 @@
 # PC-ALE 2.0 factory image (amd64)
 
+**Deferred (Alex, 2026-12-23): no image work until the image part of `docs/plan.md` is reviewed.**
+The last verified build and QEMU boot is in PROGRESS.md (2026-12-23, #6).
+
 Run from the PC-ALE checkout. The source profile targets greybeard-ale #241.
 PR #87 at `663a1d1` reads only `status_url` in `scripts/image_profile.py`.
 Do not build or bless an image using an HTTP substitute. A successful GET of

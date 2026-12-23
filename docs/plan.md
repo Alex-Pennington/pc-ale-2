@@ -189,6 +189,14 @@ Each stage ends on a script's exit code (test-harness rule). No stage keys on ai
 | P6 | Box: image builds with only these units; kiosk on tty1; power-cut and clock rules from `docs/terminal-plan.md` section 2 | QEMU image test and one real unit boot to the screen with no input |
 | P7 | Your evaluation (T3) | your word |
 
+**Deferred (Alex, 2026-12-23).**
+- The box image (P6 and anything after it in `image/`) waits until this plan's image part is
+  reviewed. On a Raspberry Pi 4 or 5 PC-ALE 2.0 is an appliance, but that is not its only form, and
+  in development the image comes last. P6 built and booted in QEMU on the mARScom pin (#6). No
+  more image work until the review.
+- The snapshot publisher (`tools/pcale-snapshot.mjs`, `docs/snapshot.md`) is not publicly
+  available yet. It stays in the tree, but nothing more is built on it, and #9 waits.
+
 ## 10. Decisions for you (one at a time)
 
 | # | Question | My pick |
