@@ -8,6 +8,11 @@ const eventId = call => call && JSON.stringify([call.service, call.channel, call
 let stations = [], active, incoming, dismissed, service, polling, busy = false
 let clockSet = false
 let callsError
+// Call types (#4). Group calls the marked contacts in mark order; AllCall and AnyCall are global
+// unless the selective field names characters (MIL-STD-188-141B Appendix A; the core checks again).
+const CALL_TYPES = ['individual', 'group', 'allcall', 'anycall']
+const CALL_LABELS = { individual: 'Individual', group: 'Group', allcall: 'AllCall', anycall: 'AnyCall' }
+let callType = 'individual', marks = [], caps = {}, scan
 let previousMessages, previousStations, reading = false
 
 const canvas = ui.waterfall
@@ -162,6 +167,8 @@ function operatorAlerts(scanner, calls, rows) {
   }
   for (const c of calls.calls) {
     if (c.state === 'failed') record(['failed', c.claim, c.at, c.to], 'Call failed · ' + c.to)
+    if (c.state === 'polled') record(['polled', c.claim, c.to], 'LQA poll · ' + c.to + ' · RX SINAD ' +
+      db(c.lqa?.rx_sinad) + ' · TX SINAD ' + db(c.lqa?.tx_sinad))
   }
   const scan = scanner.reachable && scanner.scanner
   const links = calls.linked.length ? calls.linked : calls.calls.filter(c => c.state === 'linked')
@@ -292,6 +299,9 @@ function navigateStations(event) {
   selectContact(down ? selected.nextElementSibling : selected.previousElementSibling)
 }
 
+const contactLabel = s => (marks.includes(stationId(s)) ? '☑ ' : '') + (s.favourite ? '★ ' : '') +
+  s.address + '   ' + (s.name || '')
+
 function contacts(rows, source) {
   ui.source.textContent = source ?? '—'
   heardTable(rows)
@@ -300,29 +310,79 @@ function contacts(rows, source) {
   previousStations = snapshot
   const selected = ui.contacts.value
   stations = rows
-  ui.contacts.replaceChildren(...rows.map(s => new Option(
-    (s.favourite ? '★ ' : '') + s.address + '   ' + (s.name || ''),
-    stationId(s))))
+  marks = marks.filter(id => rows.some(s => stationId(s) === id))
+  ui.contacts.replaceChildren(...rows.map(s => new Option(contactLabel(s), stationId(s))))
   ui.contacts.value = selected
   if (ui.contacts.selectedIndex < 0 && rows.length) ui.contacts.selectedIndex = 0
   markContact()
 }
 
-function target() {
-  return active?.to || stations[ui.contacts.selectedIndex]?.address
+// The address the next call goes to, or why there is none.
+function address() {
+  if (callType === 'individual') return { to: stations[ui.contacts.selectedIndex]?.address }
+  if (callType === 'group') {
+    const picked = marks.map(id => stations.find(s => stationId(s) === id)).filter(Boolean)
+    return picked.length >= 2 ? { to: picked.map(s => s.address).join(','), service: picked[0].service }
+      : { why: 'Mark two or more contacts · Space' }
+  }
+  const chars = ui.selective.value.trim().toUpperCase()
+  if (callType === 'allcall') return /^[A-Z0-9]?$/.test(chars) ? { to: chars ? '@' + chars + '@' : '@?@' }
+    : { why: 'One of A-Z 0-9 · K to edit' }
+  return /^[A-Z0-9]{0,2}$/.test(chars) ? { to: chars ? '@'.repeat(3 - chars.length) + chars : '@@?' }
+    : { why: 'One or two of A-Z 0-9 · K to edit' }
 }
+
+function target() {
+  return active?.to || address().to
+}
+
+function setCallType(next) {
+  callType = next
+  if (callType !== 'group' && marks.length) {
+    marks = []
+    relabelContacts()
+  }
+  controls()
+}
+
+function relabelContacts() {
+  ;[...ui.contacts.options].forEach((option, i) => { option.text = contactLabel(stations[i]) })
+}
+
+function toggleMark() {
+  const station = stations[ui.contacts.selectedIndex]
+  if (callType !== 'group' || !station) return
+  const id = stationId(station)
+  marks = marks.includes(id) ? marks.filter(m => m !== id) : [...marks, id]
+  relabelContacts()
+  controls()
+}
+
+const lqaReady = () => !active && callType === 'individual'
 
 function controls() {
   ui.answer.disabled = ui.decline.disabled = busy || !incoming
   ui.dial.disabled = busy || !target() || !!incoming
-  ui.recipient.textContent = target() || 'select a station'
+  ui.recipient.textContent = target() || address().why || 'select a station'
   ui.send.disabled = busy || !!active || !!incoming || !target() || !ui.text.value.trim()
   ui.end.disabled = busy || !active?.claim
   ui.end.hidden = !active
   ui.dial.hidden = !!active
   ui.title.textContent = active ? 'Active Call' : 'Call'
-  ui.peer.textContent = target() || 'Select a station'
+  ui.peer.textContent = target() || address().why || 'Select a station'
   ui.quality.textContent = ''
+  ui.calltype.textContent = CALL_LABELS[callType]
+  ui.selectiveRow.hidden = !['allcall', 'anycall'].includes(callType)
+  ui.markHint.hidden = callType !== 'group'
+  ui.lqaOptions.hidden = !lqaReady() || !(caps.lqa_poll || caps.lqa_select)
+  ui.lqaPollOn.parentElement.hidden = !caps.lqa_poll
+  ui.lqaBest.hidden = !caps.lqa_select
+  if (!caps.lqa_poll) ui.lqaPollOn.checked = false
+  if (!caps.lqa_select) ui.lqaBestOn.checked = false
+  const held = !!scan?.hold
+  ui.hold.replaceChildren(held ? 'Scan ' : 'Hold ', Object.assign(document.createElement('kbd'), { textContent: 'W' }))
+  ui.hold.disabled = busy || (!held && !(Number.isInteger(scan?.window) && scan.window >= 1)) // 0: no visit in hand
+  ui.holdInfo.textContent = held ? 'Held on window ' + scan.hold.window + ' · ' + scan.hold.left_s + ' s left' : ''
   if (active) {
     const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(active.since)) / 1000))
     const timer = Number.isFinite(seconds) ? [Math.floor(seconds / 60), seconds % 60]
@@ -339,11 +399,13 @@ function render(scanner, calls, words, heard, station) {
     (link.role === 'caller' && c.to === link.to && c.service === link.service && c.channel === link.channel)))
   active = local || link || calls.calls.find(c => ['calling', 'waiting'].includes(c.state))
   service = calls.ale?.service
+  caps = calls.ale ?? {}
+  scan = scanner.scanner
   const alert = words.incoming || scanner.incoming
   if (active && alert) dismissed = eventId(alert)
   incoming = !active && alert && eventId(alert) !== dismissed ? alert : null
   ui.state.textContent = active ? (link || active.state === 'linked' ? 'Linked' : 'Calling')
-    : incoming ? 'Incoming' : scanner.view === 'scanning' || scanner.scanner?.state === 'scanning' ? 'Scanning' : 'Idle'
+    : incoming ? 'Incoming' : scanner.view === 'hold' || scan?.hold ? 'Held' : scanner.view === 'scanning' || scanner.scanner?.state === 'scanning' ? 'Scanning' : 'Idle'
   ui.caller.textContent = incoming ? incoming.caller + ' · ' + incoming.channel : 'Waiting for calls'
   operatorAlerts(scanner, calls, words.transmissions)
   messages(words.transmissions)
@@ -437,19 +499,30 @@ async function transmit(action) {
 
 async function call(alert, amd) {
   const station = stations[ui.contacts.selectedIndex]
-  const to = alert?.caller || station.address
+  const picked = alert ? {} : address()
+  const to = alert?.caller || picked.to
+  const kind = alert ? 'individual' : callType
   const id = eventId(alert)
+  // LQA options go only on an individual call placed from Contacts, never with AMD (the core refuses both).
+  const lqa = !alert && !amd && kind === 'individual'
+  const poll = lqa && ui.lqaPollOn.checked, best = lqa && ui.lqaBestOn.checked
   const prepared = await request('prepare', {
-    to, service: (alert ? alert.service : station.service) || service, channel: alert?.channel, amd
+    to, service: (alert ? alert.service : picked.service || (kind === 'individual' || kind === 'group'
+      ? station?.service : undefined)) || service,
+    channel: alert?.channel, amd, ...(poll && { lqa_poll: 'Y' }), ...(best && { lqa_select: 'Y' })
   })
   const prepare_id = prepared.prepare_id
   const { channel } = prepared.confirm
-  if (!prepare_id || prepared.confirm.to !== to) throw new Error('Unexpected call preparation')
+  if (!prepare_id || prepared.confirm.to !== to || (prepared.confirm.call ?? 'individual') !== kind)
+    throw new Error('Unexpected call preparation')
+  const how = { group: 'Group call ', allcall: 'AllCall ', anycall: 'AnyCall ' }[kind] ||
+    (prepared.confirm.lqa_poll ? 'LQA poll ' : 'Call ')
   // The core rejects a confirmation in the first half second.
   await new Promise(resolve => setTimeout(resolve, 510))
   const valid = () => !active && id === eventId(incoming) && polling
   const summary = amd ? 'Send AMD to ' + to + ' on ' + channel + '?\n' + amd
-    : (alert ? 'Answer by calling back ' : 'Call ') + to + ' on ' + channel + '?'
+    : (alert ? 'Answer by calling back ' : how) + to + ' on ' + channel +
+      (prepared.confirm.lqa_ranked ? ' (best by LQA)' : '') + '?'
   if (!valid() || !await confirmTransmission(summary) || !valid()) {
     return request('cancel', { prepare_id })
   }
@@ -476,7 +549,68 @@ ui.end.onclick = () => transmit(async () => {
   ui.notice.textContent = result.released ? 'Call ended' : result.why
 })
 ui.send.onclick = () => transmit(() => call(null, ui.text.value.trim()))
-ui.contacts.onchange = ui.text.oninput = controls
+ui.contacts.onchange = ui.text.oninput = ui.selective.oninput = controls
+
+ui.hold.onclick = () => transmit(async () => {
+  if (scan?.hold) {
+    await request('scanRelease')
+    ui.notice.textContent = 'Scanning again'
+  } else {
+    await request('scanHold', { window: scan.window })
+    ui.notice.textContent = 'Scan held on window ' + scan.window
+  }
+  poll()
+})
+
+// The tuner (#4): status, bypass, and a tune behind y. A tune keys a carrier; the core refuses it
+// under EMCON, without confirm Y, above 25 W, and while transmit is pinned to a WAV file.
+const tunerButtons = [ui.tunerBypass, ui.tunerTuneMemory, ui.tunerTuneFull]
+async function readTuner() {
+  try {
+    const reply = await request('tuner')
+    const t = reply.tuner
+    tunerButtons.forEach(button => { button.disabled = !t })
+    ui.tunerStatus.textContent = t ? ['Fitted', t.channel?.recalled_on && 'channel ' + t.channel.recalled_on,
+      t.relays?.antenna != null && 'antenna ' + t.relays.antenna].filter(Boolean).join(' · ')
+      : 'No tuner · ' + (reply.why || reply.note || 'not fitted')
+  } catch (error) {
+    tunerButtons.forEach(button => { button.disabled = true })
+    ui.tunerStatus.textContent = error.message
+  }
+}
+async function tunerOrder(action) {
+  ui.tunerResult.textContent = ''
+  try {
+    ui.tunerResult.textContent = await action()
+  } catch (error) {
+    ui.tunerResult.textContent = error.message
+  }
+  readTuner()
+}
+ui.tunerOpen.onclick = () => {
+  ui.tunerResult.textContent = ''
+  ui.tunerStatus.textContent = 'Reading the tuner…'
+  ui.tuner.showModal()
+  readTuner()
+}
+ui.tunerBypass.onclick = () => tunerOrder(async () => {
+  await request('tunerBypass')
+  return 'Bypassed'
+})
+for (const [button, kind, name] of [[ui.tunerTuneMemory, 'memory', 'Memory'], [ui.tunerTuneFull, 'full', 'Full']]) {
+  button.onclick = () => tunerOrder(async () => {
+    if (!await confirmTransmission(name + ' tune: a 10 W carrier on the tuned channel?')) return 'Tune cancelled'
+    const reply = await request('tunerTune', { kind, confirm: 'Y' })
+    return reply.result?.ok === false ? name + ' tune failed · ' + (reply.result.reason || 'no reason') : name + ' tune done'
+  })
+}
+ui.tuner.onkeydown = event => {
+  if (event.repeat || event.altKey || event.metaKey || event.ctrlKey || ui.confirm.open) return
+  const button = { b: ui.tunerBypass, m: ui.tunerTuneMemory, f: ui.tunerTuneFull }[event.key]
+  if (!button) return
+  event.preventDefault()
+  button.click()
+}
 
 ui.settings.onclick = async () => {
   ui.heading.textContent = 'Settings · Read only'
@@ -493,7 +627,7 @@ ui.settings.onclick = async () => {
 }
 ui.help.onclick = () => {
   ui.heading.textContent = 'Help'
-  ui.details.textContent = 'Use ↑ ↓ to select a contact. M opens message entry. Esc leaves it. Answer calls back on the heard channel. Decline dismisses this alert locally.\nIn the lineage of PC-ALE by Charles Brain, G4GUO, and Steve Hajducek, N2CKH.'
+  ui.details.textContent = 'Use ↑ ↓ to select a contact. M opens message entry. Esc leaves it. Answer calls back on the heard channel. Decline dismisses this alert locally.\nT changes the call type: Individual, Group (Space marks contacts), AllCall or AnyCall (K edits the selective characters). P asks for an LQA poll and B for the best channel by LQA, on an individual call. W holds the scan on its window and releases it. U opens the tuner.\nIn the lineage of PC-ALE by Charles Brain, G4GUO, and Steve Hajducek, N2CKH.'
   ui.ask.hidden = false
   ui.info.showModal()
   ui.question.focus()
@@ -557,6 +691,28 @@ document.onkeydown = event => {
     if (event.key === 'Enter') ui.send.click()
     return
   }
+  if (event.target === ui.selective) {
+    if (event.key === 'Enter') ui.selective.blur()
+    return
+  }
+  if (event.key === ' ') {
+    event.preventDefault()
+    return toggleMark()
+  }
+  if (event.key === 't') {
+    event.preventDefault()
+    return setCallType(CALL_TYPES[(CALL_TYPES.indexOf(callType) + 1) % CALL_TYPES.length])
+  }
+  if (event.key === 'k' && !ui.selectiveRow.hidden) {
+    event.preventDefault()
+    return ui.selective.focus()
+  }
+  const option = { p: ui.lqaPollOn, b: ui.lqaBestOn }[event.key]
+  if (option) {
+    event.preventDefault()
+    if (!ui.lqaOptions.hidden && !option.parentElement.hidden) option.checked = !option.checked
+    return
+  }
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     ui.contacts.focus()
@@ -570,7 +726,8 @@ document.onkeydown = event => {
     event.preventDefault()
     return screen.click()
   }
-  const action = { s: 'settings', h: 'help', a: 'answer', d: 'decline', c: 'dial', e: 'end', m: 'text' }[event.key]
+  const action = { s: 'settings', h: 'help', a: 'answer', d: 'decline', c: 'dial', e: 'end', m: 'text',
+    w: 'hold', u: 'tunerOpen' }[event.key]
   if (action) {
     event.preventDefault()
     if (action === 'text') ui.text.focus()

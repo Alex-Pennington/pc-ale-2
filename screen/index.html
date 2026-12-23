@@ -13,6 +13,7 @@
   <div><strong>PC-ALE <small>2.0</small></strong><span>Automatic Link Establishment</span></div>
   <button data-screen="heard" data-key="r">Heard <kbd>R</kbd></button>
   <button data-screen="lqa" data-key="l">LQA <kbd>L</kbd></button>
+  <button data-testid="tunerOpen">Tuner <kbd>U</kbd></button>
   <button data-testid="settings">Settings <kbd>S</kbd></button>
   <button data-testid="help">Help <kbd>H</kbd></button>
   <output data-testid="state">Connecting</output>
@@ -44,6 +45,12 @@
     </section>
     <section data-testid="call">
       <h2 data-testid="title">Call</h2>
+      <small>Type <b data-testid="calltype">Individual</b> <kbd>T</kbd>
+        <span data-testid="selectiveRow" hidden>· Selective <input data-testid="selective" aria-label="Selective AllCall or AnyCall characters" size="2" placeholder="all"> <kbd>K</kbd></span>
+        <span data-testid="markHint" hidden>· Space marks a contact</span>
+        <span data-testid="lqaOptions" hidden>·
+          <label><input type="checkbox" data-testid="lqaPollOn" tabindex="-1">LQA poll <kbd>P</kbd></label>
+          <label data-testid="lqaBest"><input type="checkbox" data-testid="lqaBestOn" tabindex="-1">Best channel <kbd>B</kbd></label></span></small>
       <strong data-testid="peer">Select a station</strong>
       <p data-testid="quality"></p>
       <button class="primary" data-testid="dial">Call <kbd>C</kbd></button>
@@ -56,6 +63,8 @@
   <span>Frequency <b data-testid="frequency"></b></span>
   <span>Last word <b data-testid="snr"></b>Quality <span data-testid="score"></span></span>
   <span>SYNC <b data-testid="sync"></b></span>
+  <button data-testid="hold" disabled>Hold <kbd>W</kbd></button>
+  <small data-testid="holdInfo"></small>
   <div class="waterfall">
     <span data-testid="visit">Waterfall · Connecting</span>
     <div class="plot">
@@ -102,6 +111,20 @@
       <tbody data-testid="lqaRows"></tbody>
     </table>
   </div>
+</dialog>
+<dialog data-testid="tuner" aria-labelledby="tuner-title">
+  <div class="row">
+    <h2 id="tuner-title">Tuner</h2>
+    <form method="dialog"><button>Back <kbd>Esc</kbd></button></form>
+  </div>
+  <p data-testid="tunerStatus">Reading the tuner…</p>
+  <div class="row">
+    <button data-testid="tunerBypass">Bypass <kbd>B</kbd></button>
+    <button class="primary" data-testid="tunerTuneMemory">Memory tune <kbd>M</kbd></button>
+    <button class="primary" data-testid="tunerTuneFull">Full tune <kbd>F</kbd></button>
+  </div>
+  <small>A tune keys a 10 W carrier. It needs y, and the core refuses it under EMCON.</small>
+  <output data-testid="tunerResult"></output>
 </dialog>
 <dialog data-testid="confirm">
   <h2>Confirm transmission</h2>

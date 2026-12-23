@@ -33,6 +33,8 @@ export async function start() {
         best_sinad: 17, best_signal_sinad_score: 30 }
     ] },
     help: { status: 'answered', thread: 'topic-1', lines: ['Ready [Guide p. 1]'] },
+    tuner: { tuner: { contract_rev: 1, channel: { ant_rx: 1, ant_tx: 2, recalled_on: 'CH1' },
+      relays: { antenna: 2 } }, fitted: true },
     close() {
       for (const client of ws.clients) client.terminate()
       ws.close()
@@ -44,7 +46,21 @@ export async function start() {
     const linked = stub.state === 'Linked'
     switch (req.cmd) {
       case 'spectrum_latest': return stub.feed || { status: 'No link-socket configured' }
-      case 'scanner_status': return stub.scanner || { view: stub.state.toLowerCase(), scanner: { state: stub.state.toLowerCase() } }
+      case 'scanner_status': return stub.scanner || {
+        view: stub.hold ? 'hold' : stub.state.toLowerCase(),
+        scanner: { state: stub.hold ? 'hold' : stub.state.toLowerCase(), window: 2, hold: stub.hold ?? null }
+      }
+      case 'scanner_hold':
+        stub.hold = { window: req.window, left_s: 600 }
+        return { order: 'hold', window: req.window, seconds: 600 }
+      case 'scanner_release':
+        stub.hold = null
+        return { order: 'release' }
+      case 'tuner_status': return stub.tuner
+      case 'tuner_bypass': return { result: { ok: true } }
+      case 'tuner_tune':
+        if (req.confirm !== 'Y') return { ok: false, error: 'confirm Y' }
+        return { result: { kind: req.kind, ok: true } }
       case 'heard_stations': return stub.heard
       case 'word_feed': return stub.words || {
         incoming: stub.state === 'Incoming' ? incoming : null,
@@ -56,9 +72,15 @@ export async function start() {
         if (stub.callsError) return { ok: false, error: stub.callsError }
         return { ale: stub.ale, linked: linked ? [link] : [],
           calls: stub.failures || (linked ? [{ ...link, claim: 'C-1', state: 'linked', lqa: { rx_sinad: 15 } }] : []) }
-      case 'ale_call_prepare':
+      case 'ale_call_prepare': {
+        if (stub.prepareError) return { ok: false, error: stub.prepareError }
         prepared = { ...req, id: 'AC-' + ++sequence }
-        return { prepare_id: prepared.id, confirm: { to: req.to, channel: 'CH1' } }
+        const call = req.to.includes(',') && !req.to.startsWith('@') ? 'group'
+          : /^@.@$/.test(req.to.split(',')[0]) ? 'allcall' : req.to.startsWith('@') ? 'anycall' : undefined
+        return { prepare_id: prepared.id, confirm: { to: req.to, channel: req.lqa_select === 'Y' ? 'CH2' : 'CH1',
+          ...(call && { call }), lqa_poll: req.lqa_poll === 'Y', lqa_select: req.lqa_select === 'Y',
+          lqa_ranked: req.lqa_select === 'Y' } }
+      }
       case 'ale_call_confirm':
         if (req.confirm !== 'Y' || req.prepare_id !== prepared?.id) return { ok: false }
         link.to = prepared.to

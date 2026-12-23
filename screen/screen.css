@@ -9,6 +9,7 @@
 }
 body, .column, .grow { display: flex; flex-direction: column; gap: 14px; min-height: 0 }
 body { margin: auto; height: 100dvh; min-height: 660px; max-width: 1600px; padding: 18px }
+[hidden] { display: none !important }
 header, footer, .row, h2 { display: flex; align-items: center; gap: 12px }
 header div, footer output, .row strong { margin-right: auto }
 header strong { display: block; color: var(--green); font: bold 25px monospace; letter-spacing: 2px }
@@ -32,6 +33,9 @@ button:disabled { opacity: .45; cursor: default }
 .primary { background: var(--green); color: #052216 }
 .end { color: #ffad99 }
 [data-testid=call] button { width: 100% }
+[data-testid=call] small { display: block; margin-bottom: 6px }
+[data-testid=call] small input { padding: 2px 4px; flex: none }
+[data-testid=call] input[type=checkbox] { margin: 0 4px 0 6px; vertical-align: middle }
 kbd { font: 13px monospace; border: 1px solid; padding: 1px 4px; border-radius: 4px }
 :focus-visible { outline: 2px solid #ffdb83 }
 [data-testid=signal] { gap: 3vw; font: 13px monospace }
