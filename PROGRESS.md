@@ -67,3 +67,41 @@ CVad source and the library's PC-ALE VX source. README and plan §5a describe th
 - pc-ale-2#5: raise the modem-core gaps (sounding TX, LP, DTM/DBM, TX drive, CVad) upstream.
   Needs Alex's word for public filing.
 - pc-ale-2#6: full image build and QEMU boot on the new pin.
+
+## 2026-12-23 — pool job web-1222-d462 (issue #6, image build and boot on the mARScom pin)
+
+**What changed.** No source change. Issue #6 is verified: the P6 image builds and boots on the
+mARScom-index pin (index 32b5744, station cb41ec76, core d515438), with the tree at `b3e8fc2`.
+`.claude/settings.json` drops the blanket `Bash(sudo:*)` deny (Alex, 2026-12-23).
+
+**Verified**, on do-compute host ondemand-1 (c-8, KVM, Ubuntu 24.04.5), inputs a fresh clone of
+`pool/web-1222-d462` from the Saga bare:
+- `scripts/assemble-marscom.sh`: `OK index 32b5744… station cb41ec76… core d515438…`.
+- Chromium: Linux Mint's `.deb`, `159.0.8154.112~linuxmint1+mint22.3`, sha256 `afa9121d…c2c7`,
+  fetched by apt from `packages.linuxmint.com zena`, checked against the packaged
+  `linuxmint-keyring` 2022.06.21 (`dpkg -V` clean on gangleri). `ldd`: 0 libraries not found.
+- `build_image.sh --profile "$profile" --work-dir "$PWD/build" --ssh-key build/test_id.pub`:
+  exit 0, `done in 337 s`, root-verity slots 206.0 MiB beside the 3,072 MiB root slots.
+- `image/test/qemu-boot.sh build/image/gale-terminal.raw build/test_id`: exit 0,
+  `PASS: WebSocket ok:true and kiosk active for 10s, terminal and core absent`.
+- Guest probe in a second boot: `findmnt /` gives `/dev/mapper/root ro`, `dmsetup ls --target verity`
+  lists `root`, `systemctl --failed` is empty, gale-kiosk active with 0 restarts.
+
+**Learned.**
+- `image/stage.sh` needs Mint's Chromium (as `install_gale_kiosk.sh` requires). Debian trixie's
+  build lacks libraries on the Ubuntu 24.04 base (`libopenh264.so.8`, `libjpeg.so.62`,
+  `libpulse.so.0` and more), and the kiosk launcher then exits 127 in a restart loop.
+- The build host needs `mtools`, `dosfstools`, `fdisk` and `zstd` beside QEMU and OVMF. A failed
+  build leaves `build/buildvm/seed.img.part`, and the next run stops on it: clear `build/buildvm`.
+- A Codex pool job cannot run this build: the pool's default booking is 2 GiB (`MemoryMax`), the
+  build VM needs about 12 GiB, and no pool host had 16 GiB free.
+
+**Found, not fixed.** `pcale-snapshot.service` (from `codex/pcale-snapshot-1217`) restarts in a
+loop on every boot: the image has no `node`, and no `/etc/pcale/snapshot.env`. The boot test does
+not check it. Not filed yet.
+
+**Next.** Merge `pool/web-1222-d462` into main. Closes #6.
+
+**Sessions started:** Codex pool jobs codex-pcale-boot6-1222-435e (stopped, no /dev/kvm access;
+fixed by adding rayven to munin's kvm group) and codex-pcale-boot6b-1223-59ae (killed by its 2 GiB
+memory limit). Both finished. do-compute ondemand-1: destroyed, charged $0.25, confirmed gone.
