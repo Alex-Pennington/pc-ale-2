@@ -168,3 +168,9 @@ memory limit). Both finished. do-compute ondemand-1: destroyed, charged $0.25, c
 
 **Not done.** Nothing tested on air. The image was not rebuilt (Alex: the image comes last in
 development).
+
+## 2026-12-23 — pool job web-1222-d462 (deferrals)
+
+**Decided (Alex).** The snapshot publisher is deferred: it is not publicly available yet, and #9
+waits with it. The PC-ALE box image is deferred until its plan is reviewed. Both are recorded in
+`docs/plan.md` (above §10), `docs/snapshot.md` and `image/README.md`. No code changed.
