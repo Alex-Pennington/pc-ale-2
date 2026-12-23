@@ -163,8 +163,8 @@ memory limit). Both finished. do-compute ondemand-1: destroyed, charged $0.25, c
 - `node test/run.mjs --real`: `1 passed, 2 skipped`.
 - `node host/test/gale-web.mjs`: `23 live reads passed`. `node --test tools/pcale-snapshot.test.mjs`:
   pass 5. `python3 scripts/test_p4.py`: OK. `build-core.sh` and `build-ale.sh`: OK.
-- Screenshots at 1920×1080 and 1280×800. At 1280×800 the Messages panel already runs under the
-  Signal panel (the tall waterfall), and Contacts is short. Not fixed here.
+- Merged with skirnir's small-screen fix (`2d1f041`, the waterfall scales to the window). Its test
+  that no panel runs under the waterfall passes with the new controls: `16 passed`.
 
 **Not done.** Nothing tested on air. The image was not rebuilt (Alex: the image comes last in
 development).

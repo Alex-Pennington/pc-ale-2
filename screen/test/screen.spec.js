@@ -311,7 +311,7 @@ test('tone bars sit above the waterfall, hold and decay, and turn orange on a fr
   const plot = await tones
   expect(plot.y + plot.height).toBeLessThanOrEqual((await wf).y + 1)
   expect(plot.width).toBeCloseTo((await wf).width, 0)
-  expect(plot.height).toBeGreaterThanOrEqual(90)
+  expect(plot.height).toBeGreaterThanOrEqual(60)
   expect(plot.height).toBeLessThanOrEqual(110)
   const pixel = (x, y) => ui('tones').evaluate((c, [x, y]) =>
     [...c.getContext('2d').getImageData(x, y, 1, 1).data], [x, y])
@@ -504,4 +504,23 @@ test('tuner status, bypass and tune behind y', async ({ page }) => {
   await key('u')
   await expect(ui('tunerStatus')).toHaveText('No tuner · no tuner is set up on this box (tuner-socket)')
   await expect(ui('tunerTuneMemory')).toBeDisabled()
+})
+
+test('the waterfall never covers the panels above it', async ({ page }) => {
+  for (const [width, height] of [[1366, 640], [1600, 760], [1500, 1000], [1920, 1080]]) {
+    await page.setViewportSize({ width, height })
+    const boxes = await page.evaluate(() => {
+      const box = e => e.getBoundingClientRect()
+      const signal = box(document.querySelector('[data-testid=signal]')).top
+      const inside = [...document.querySelectorAll('main section, main button, main select, main input')]
+        .filter(e => e.offsetParent)
+      return { signal, lowest: Math.max(...inside.map(e => box(e).bottom)),
+        contacts: box(document.querySelector('select')).height, plot: box(document.querySelector('.fall')).height,
+        page: document.documentElement.scrollHeight }
+    })
+    expect(boxes.lowest, `${width}x${height}`).toBeLessThanOrEqual(boxes.signal)
+    expect(boxes.contacts, `${width}x${height}`).toBeGreaterThanOrEqual(60)
+    expect(boxes.plot).toBeGreaterThanOrEqual(130)
+    if (height >= 760) expect(boxes.page, `${width}x${height}`).toBeLessThanOrEqual(height)
+  }
 })
