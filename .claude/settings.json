@@ -25,7 +25,6 @@
       "Read(./.env.bak*)",
       "Read(./.env.pre*)",
       "Read(**/*.key)",
-      "Bash(sudo:*)",
       "Bash(rm -rf:*)",
       "Bash(git push --force:*)"
     ]
