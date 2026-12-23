@@ -115,14 +115,19 @@ std::string pcale::Host::handle(const std::string& line) {
     if (!pna::parse_flat_object(line, request)) request.clear();
     const auto& cmd = request["cmd"];
 
-    // AleApi also handles writes and transmit commands. Admit only reads, operator calls and EMCON.
+    // AleApi also handles writes and transmit commands. Admit only reads, operator calls, EMCON,
+    // the scanner's hold and release (no transmit), and the operator's tuner calls (#4):
+    // tuner_tune transmits, and the core takes it only with confirm Y, off EMCON, at most 25 W.
+    // tuner_pre_tx and tuner_post_tx are the core's own keying steps, and tuner_set, _store,
+    // _antenna, _channel and _recall are setup or the controller's; they stay refused.
     static constexpr std::string_view allowed[] = {
         "status", "channels_list", "channels_get_full", "channels_reload", "identity_get",
         "scanner_status", "heard_stations", "word_feed", "rx_log", "rx_raw", "receivers_status",
         "captures_list", "station_health", "station_log", "setup_status", "settings_list",
         "keying_settings", "guide_get", "guide_list", "guide_page_get", "guide_help",
         "guide_start", "help_ask", "emcon", "ale_calls",
-        "ale_call_prepare", "ale_call_confirm", "ale_call_cancel", "ale_call_release"
+        "ale_call_prepare", "ale_call_confirm", "ale_call_cancel", "ale_call_release",
+        "scanner_hold", "scanner_release", "tuner_status", "tuner_bypass", "tuner_tune"
     };
     if (std::find(std::begin(allowed), std::end(allowed), cmd) != std::end(allowed)) {
         if (cmd != "help_ask" || !request.count("question"))

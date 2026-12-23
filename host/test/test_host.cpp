@@ -146,10 +146,9 @@ void test_refused(Dispatch dispatch) {
     for (auto cmd : {"unknown", "voice_audio", "standing_prepare", "standing_off", "step",
                      "audio_status", "audio_set", "settings_reset", "amd_send", "standing_confirm", "standing_cancel",
                      "key_import", "key_open", "key_zeroize", "channel_put", "channel_remove",
-                     "identity_set", "scanner_hold",
-                     "scanner_release", "scanner_record", "scanner_trim", "scanner_plan", "capture_audio",
-                     "tuner_status", "tuner_channel", "tuner_recall", "tuner_tune", "tuner_antenna",
-                     "tuner_set", "tuner_store", "tuner_bypass", "tuner_pre_tx", "tuner_post_tx",
+                     "identity_set", "scanner_record", "scanner_trim", "scanner_plan", "capture_audio",
+                     "tuner_channel", "tuner_recall", "tuner_antenna",
+                     "tuner_set", "tuner_store", "tuner_pre_tx", "tuner_post_tx",
                      "key_prepare", "key_confirm", "key_cancel", "key_status", "steps",
                      "step_prepare", "step_confirm", "step_cancel", "guide_page_put",
                      "guide_page_reset", "settings_set", "setup_station"}) {
@@ -361,6 +360,10 @@ struct FakeController {
                                      R"("last":[{"role":"called","to":"FAKE99"},{"role":"called","to":"KEEP"}],)"
                                      R"("lqa":[{"service":"testsvc","channel":"TESTCH","to":"FAKE99"}]},)"
                                      R"("linked":[{"to":"FAKE99"},{"to":"KEEP"}]})";
+                        else if (line.find(R"("cmd":"scan_hold")") != std::string::npos)
+                            answer = R"({"ok":true,"order":"hold","window":1,"seconds":600})";
+                        else if (line.find(R"("cmd":"scan_release")") != std::string::npos)
+                            answer = R"({"ok":true,"order":"release"})";
                         else if (line.find(R"("cmd":"claim")") != std::string::npos)
                             answer = R"({"ok":true,"claim":"C-1","granted":true})";
                         else if (line.find(R"("cmd":"release")") != std::string::npos)
@@ -470,8 +473,8 @@ void test_controller(const std::filesystem::path& dir, const std::string& root) 
         CHECK(server.start());
         std::this_thread::sleep_for(std::chrono::seconds(1));
         int fd = connect_ws(port);
-        auto request = [&](const std::string& cmd) {
-            CHECK(pna::send_all(fd, pna::web::make_client_frame(1, R"({"cmd":")" + cmd + R"("})")));
+        auto request = [&](const std::string& cmd, const std::string& extra = "") {
+            CHECK(pna::send_all(fd, pna::web::make_client_frame(1, R"({"cmd":")" + cmd + R"(")" + extra + "}")));
             pna::JsonValue reply;
             CHECK(pna::parse_json(read_text_frame(fd), reply));
             CHECK(reply.obj.at("ok").type == Type::Bool);
@@ -481,18 +484,26 @@ void test_controller(const std::filesystem::path& dir, const std::string& root) 
         // source is a boolean. Only the fake controller knows this plan.
         CHECK(status.at("ok").b && status.at("source").b && status.at("reachable").b);
         CHECK(status.at("scanner").obj.at("plan").s == "T0-controller");
-        for (auto cmd : {"scanner_hold", "scanner_release", "scanner_record", "scanner_trim",
-                         "scanner_plan", "identity_set"}) {
+        for (auto cmd : {"scanner_record", "scanner_trim", "scanner_plan", "identity_set"}) {
             const auto reply = request(cmd);
             CHECK(!reply.at("ok").b && reply.at("error").s == "not in PC-ALE");
         }
+        // Hold and release go to the controller; neither transmits (#4).
+        const auto hold = request("scanner_hold", R"(,"window":1,"seconds":600)");
+        CHECK(hold.at("ok").b);
+        const auto release = request("scanner_release");
+        CHECK(release.at("ok").b);
         pna::close_fd(fd);
     }
     CHECK(lines.size() >= 4);
+    int holds = 0, releases = 0;
     for (const auto& line : lines) {
         std::cout << "Fake controller received " << line << '\n';
-        CHECK(line == scan_status);
+        if (line.find(R"("cmd":"scan_hold")") != std::string::npos) ++holds;
+        else if (line.find(R"("cmd":"scan_release")") != std::string::npos) ++releases;
+        else CHECK(line == scan_status);
     }
+    CHECK(holds == 1 && releases == 1);
 }
 
 void test_exclusions(const std::filesystem::path& dir) {
@@ -587,6 +598,14 @@ void test_calls(const std::filesystem::path& dir) {
         CHECK(!send(with_amd).at("ok").b);
         CHECK(!send(R"({"cmd":"emcon","on":"off"})").at("emcon").b);
         test_refused(send);
+        // The tuner calls #4 admits reach the core. No tuner-socket here: status says not fitted,
+        // and an order is refused by the core, never by the host.
+        const auto tuner = send(R"({"cmd":"tuner_status"})");
+        CHECK(tuner.at("ok").b && !tuner.at("fitted").b);
+        for (auto cmd : {"tuner_bypass", "tuner_tune"}) {
+            const auto order = send(std::string(R"({"cmd":")") + cmd + R"("})");
+            CHECK(!order.at("ok").b && order.at("error").s != "not in PC-ALE");
+        }
         const auto invalid = send(prepare + R"(,"amd":"lowercase"})");
         CHECK(!invalid.at("ok").b && invalid.at("error").s.find("amd") != std::string::npos);
         const auto id = send(with_amd).at("prepare_id").s;

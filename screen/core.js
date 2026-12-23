@@ -3,7 +3,9 @@ export const commands = Object.freeze({
   spectrum: 'spectrum_latest', scanner: 'scanner_status', calls: 'ale_calls', words: 'word_feed',
   contacts: 'heard_stations', health: 'station_health', settings: 'settings_list',
   prepare: 'ale_call_prepare', confirm: 'ale_call_confirm', cancel: 'ale_call_cancel',
-  release: 'ale_call_release', ask: 'help_ask'
+  release: 'ale_call_release', ask: 'help_ask',
+  scanHold: 'scanner_hold', scanRelease: 'scanner_release',
+  tuner: 'tuner_status', tunerBypass: 'tuner_bypass', tunerTune: 'tuner_tune'
 })
 
 let socket

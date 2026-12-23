@@ -134,3 +134,37 @@ not check it. Not filed yet.
 **Sessions started:** Codex pool jobs codex-pcale-boot6-1222-435e (stopped, no /dev/kvm access;
 fixed by adding rayven to munin's kvm group) and codex-pcale-boot6b-1223-59ae (killed by its 2 GiB
 memory limit). Both finished. do-compute ondemand-1: destroyed, charged $0.25, confirmed gone.
+
+## 2026-12-23 — pool job web-1222-d462 (#4, expose what the pinned core has)
+
+**What changed.**
+- Host (`host/handler.cpp`): admits `scanner_hold`, `scanner_release`, `tuner_status`,
+  `tuner_bypass` and `tuner_tune`. `tuner_tune` transmits; the core takes it only with `confirm`
+  `Y`, off EMCON, at most 25 W, and not while transmit is pinned to a WAV. `tuner_set`, `_store`,
+  `_antenna`, `_channel`, `_recall`, `_pre_tx`, `_post_tx`, `scanner_record`, `scanner_trim` and
+  `scanner_plan` stay refused.
+- Screen:
+  - `T` cycles the call type: Individual, Group (Space marks contacts, called in mark order),
+    AllCall and AnyCall (global, or selective characters from the field `K` opens).
+  - `P` (LQA poll) and `B` (best channel by LQA) on an individual call, shown only when
+    `ale_calls.ale` advertises them, never sent with AMD. A finished poll shows both ways.
+  - `W` holds the scan on the window in hand and releases it. Window 0 (no visit) can't be held.
+  - `U` opens the Tuner panel: status, Bypass, and a memory or full tune behind y.
+  - `[hidden]` now wins over `.row`'s `display: flex`.
+- `docs/pcale-feature-audit.md` updated. Scan-group choice is retired in the core ("the scan plan
+  comes from the service tables"). Channel busy is not carried by the core (ale-link's STATUS only),
+  so it moved to the modem-core list (#5).
+
+**Verified** on munin, Node 22.24.0:
+- `scripts/build-host.sh`: `100% tests passed, 0 tests failed out of 4`. The fake controller
+  receives `scan_hold` and `scan_release`. With no tuner socket, `tuner_status` answers not fitted,
+  and `tuner_bypass` and `tuner_tune` are refused by the core, not the host.
+- `cd screen && npm test`: offline check, contract check for 17 commands, `15 passed`.
+- `node test/run.mjs --real`: `1 passed, 2 skipped`.
+- `node host/test/gale-web.mjs`: `23 live reads passed`. `node --test tools/pcale-snapshot.test.mjs`:
+  pass 5. `python3 scripts/test_p4.py`: OK. `build-core.sh` and `build-ale.sh`: OK.
+- Screenshots at 1920×1080 and 1280×800. At 1280×800 the Messages panel already runs under the
+  Signal panel (the tall waterfall), and Contacts is short. Not fixed here.
+
+**Not done.** Nothing tested on air. The image was not rebuilt (Alex: the image comes last in
+development).
