@@ -2,7 +2,7 @@
 set -euo pipefail
 
 missing=()
-for tool in git cmake ctest make "${CXX:-c++}" ar ranlib mkdir dirname mktemp rm; do
+for tool in git python3 cmake ctest make "${CXX:-c++}" ar ranlib mkdir dirname mktemp rm; do
     command -v "$tool" >/dev/null || missing+=("$tool")
 done
 if (( ${#missing[@]} )); then
@@ -18,17 +18,12 @@ TMPDIR=$(mktemp -d "$HOME/.cache/pc-ale-2-t/XXXXXX")
 export TMPDIR
 trap 'rm -rf -- "$TMPDIR"' EXIT
 
-git submodule update --init phoenix_nest_mars
-# Submodule update uses the index, including a staged pin change.
-entry=$(git ls-files --stage -- phoenix_nest_mars)
-read -r mode pin stage path <<< "$entry"
-actual=$(git -C phoenix_nest_mars rev-parse HEAD)
-if [[ $mode != 160000 || $stage != 0 || $actual != "$pin" ]]; then
-    echo "build-host: expected phoenix_nest_mars at ${pin:-<missing pin>}, got $actual" >&2
-    exit 1
-fi
+# The ALE library comes from the mARScom index pins (scripts/assemble-marscom.sh).
+scripts/assemble-marscom.sh
+core=build/marscom/station-core/P
+pin=$(git -C "$core" rev-parse HEAD)
 
-cmake -S host -B build/host
+cmake -S host -B build/host -DPCALE_CORE_DIR="$PWD/$core/src/appliance-core"
 cmake --build build/host
 (cd build/host && ctest --output-on-failure)
-echo "build-host: OK"
+echo "build-host: OK core $pin"

@@ -60,6 +60,16 @@ Rules from you:
 - The pinned modem core is greybeard-ale-public, the public repo (Alex, 2026-12-13: "it should have pinned greybeard-ale-public").
 - We never write modem code. A modem problem becomes an issue on the core's repo, and we move the pin when a fix lands there and passes our tests.
 
+**Update 2026-12-22: the pins come from the mARScom index.** On 2026-12-19 greybeard-ale-public and
+phoenix_nest_mars were archived and their code moved to the mARScom repositories. The maintained
+record of which revisions make the station is the mARScom index (`marscom/mARScom`): its
+`station-pins.txt` pins each child, and its `station-tree.py` overlays them on the two archived
+bases. pc-ale-2 now pins the index and every repository it names as submodules under `marscom/`,
+and `scripts/assemble-marscom.sh` builds from the index's assembly only when it equals the index's
+`station-candidate.json` (README, "Modem core"). The rules below still hold, with "greybeard-ale-public"
+read as "the station the mARScom index assembles". Modem issues go to the mARScom repository that
+owns the code (mars-suite takes the issues, per its README).
+
 What this means for PC-ALE 2.0:
 - PC-ALE 2.0 lives in its own repo. greybeard-ale-public is a pinned submodule in it. Nothing in this project edits greybeard-ale or greybeard-ale-public.
 - greybeard-ale's own third-party cores (openALE, m110-modem, m110b-appc) are greybeard-ale's business. The public snapshot copies them into `third_party` with no `.gitmodules` (read, 4a58ad9). Whether to pin them inside greybeard-ale is a greybeard-ale issue, not PC-ALE work.

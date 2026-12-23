@@ -1,4 +1,4 @@
-// Run after scripts/build-host.sh with Node 22.18+ and greybeard-ale-public initialized.
+// Run after scripts/build-host.sh (which assembles build/marscom) with Node 22.18+.
 // Use the same checker as gale-web/src/core/core-api.test.ts, with a live WebSocket.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -8,7 +8,7 @@ import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { conform, DECLARED_REPLIES } from '../../greybeard-ale-public/apps/gale-web/src/core/contract.ts';
+import { conform, DECLARED_REPLIES } from '../../build/marscom/station/apps/gale-web/src/core/contract.ts';
 
 const probe = createServer().listen(0, '127.0.0.1');
 await once(probe, 'listening');

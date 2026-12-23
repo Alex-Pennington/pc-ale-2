@@ -10,14 +10,14 @@ the screen says nothing about the host's command handler.
 Use an amd64 Ubuntu 24.04 build host with CMake, a C++17 compiler, SQLite
 development files and the factory prerequisites. Keep the host binary compatible
 with the Noble runtime. The builder copies a finished payload into the guest
-([factory-image.md, lines 99–125](../greybeard-ale-public/docs/factory-image.md#L99-L125)).
+([factory-image.md, lines 99–125](../build/marscom/station/docs/factory-image.md#L99-L125)).
 
 ```sh
-git submodule update --init greybeard-ale-public phoenix_nest_mars
+scripts/assemble-marscom.sh   # the station and core from the mARScom index pins
 export TMPDIR="$PWD/build/tmp"
 mkdir -p "$TMPDIR"
 profile=$(image/stage.sh --config-only)
-greybeard-ale-public/scripts/build_image.sh --profile "$profile" --work-dir "$PWD/build" --config-only
+build/marscom/station/scripts/build_image.sh --profile "$profile" --work-dir "$PWD/build" --config-only
 ```
 
 Staging copies `profile/` into a new directory under `build/`, builds only
@@ -34,21 +34,22 @@ Cage and the Chromium launcher on tty1. Counted boots must keep both services
 stable, Chromium running and the WebSocket command returning JSON
 `{"ok":true}` (additional fields allowed) throughout the stability window.
 The factory defaults are ten seconds within ninety
-([profile_boot_check.py, lines 41–65](../greybeard-ale-public/scripts/profile_boot_check.py#L41-L65)).
+([profile_boot_check.py, lines 41–65](../build/marscom/station/scripts/profile_boot_check.py#L41-L65)).
 
 ## Power loss and time
 
-Line references below are at the PR #87 pin.
+Line references below are at the PR #87 pin; these files are unchanged in the
+assembled station `cb41ec76`. Links resolve after `scripts/assemble-marscom.sh`.
 
-* [terminal-plan.md, lines 176–188](../greybeard-ale-public/docs/terminal-plan.md#L176-L188)
-  and [factory-image.md, lines 232–260](../greybeard-ale-public/docs/factory-image.md#L232-L260)
+* [terminal-plan.md, lines 176–188](../build/marscom/station/docs/terminal-plan.md#L176-L188)
+  and [factory-image.md, lines 232–260](../build/marscom/station/docs/factory-image.md#L232-L260)
   specify read-only verified root, volatile system state and journal replay
   on the ext4 data volume at `/var/lib/gale`. The host reads and stores station
   data under `local/`. Repair runs with `--idle-mins 0` before both capture
   writers. Both require successful repair. The pinned LQA follower retains
   SQLite rollback journaling and resumes from its saved word offset.
-* [terminal-plan.md, lines 189–199](../greybeard-ale-public/docs/terminal-plan.md#L189-L199)
-  and [factory-image.md, lines 906–908](../greybeard-ale-public/docs/factory-image.md#L906-L908)
+* [terminal-plan.md, lines 189–199](../build/marscom/station/docs/terminal-plan.md#L189-L199)
+  and [factory-image.md, lines 906–908](../build/marscom/station/docs/factory-image.md#L906-L908)
   describe an unreliable RTC and a measurement-only GPS tool. The profile
   runs that tool against `/dev/gale-gps` and gives only the clock helper
   `CAP_SYS_TIME` to apply one fresh PPS correction. Neither blocks the kiosk.
@@ -56,7 +57,7 @@ Line references below are at the PR #87 pin.
   under one second. The scanner and host share boot-local WWV state in
   `/run/pcale-wwv` so an old fix cannot survive reboot. The screen shows sync
   minutes when supplied. Live WWV acquisition requires the absent external
-  `wwv_live` input ([factory-image.md, line 467](../greybeard-ale-public/docs/factory-image.md#L467)).
+  `wwv_live` input ([factory-image.md, line 467](../build/marscom/station/docs/factory-image.md#L467)).
   Shipping `wwv_timecode.py` alone cannot start live synchronization.
 
 ## Build and boot after the builder accepts WebSocket status
@@ -71,7 +72,7 @@ Allow 12 GiB for the build VM plus host headroom.
 
 ```sh
 profile=$(image/stage.sh "$CHROMIUM_DIR")
-greybeard-ale-public/scripts/build_image.sh --profile "$profile" --work-dir "$PWD/build" --ssh-key "$TEST_IDENTITY.pub"
+build/marscom/station/scripts/build_image.sh --profile "$profile" --work-dir "$PWD/build" --ssh-key "$TEST_IDENTITY.pub"
 image/test/qemu-boot.sh build/image/gale-terminal.raw "$TEST_IDENTITY"
 ```
 
