@@ -22,6 +22,7 @@
 <main>
   <div class="column">
     <section data-testid="incoming">
+      <img class="tech point" src="assets/point.png" alt=""><img class="tech done" src="assets/done.png" alt="">
       <h2>Incoming</h2>
       <div class="row"><strong data-testid="caller">Waiting for calls</strong>
         <button data-testid="answer" class="primary" disabled>Answer <kbd>A</kbd></button>
@@ -140,6 +141,7 @@
     <p data-testid="reply" role="status"></p>
     <div data-testid="choices"></div>
   </form>
+  <label data-testid="techRow" hidden><input type="checkbox" data-testid="tech">Show the technician on the call card</label>
   <button data-testid="close">Close <kbd>Esc</kbd></button>
 </dialog>
 </body>
