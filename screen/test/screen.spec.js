@@ -506,6 +506,29 @@ test('tuner status, bypass and tune behind y', async ({ page }) => {
   await expect(ui('tunerTuneMemory')).toBeDisabled()
 })
 
+test('the technician shows by pose, and Settings turns him off and keeps the choice', async ({ page }) => {
+  const shown = pose => page.locator('.tech.' + pose)
+  await expect(shown('point')).toBeVisible()
+  await expect(shown('done')).toBeHidden()
+  expect(await shown('point').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+  expect(await page.evaluate(() => document.fonts.check('700 27px barlow'))).toBe(true)
+  await page.keyboard.press('h')
+  await expect(page.getByTestId('techRow')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('s')
+  await expect(page.getByTestId('tech')).toBeChecked()
+  await page.getByTestId('tech').uncheck()
+  await expect(shown('point')).toBeHidden()
+  await page.reload()
+  await expect(page.getByTestId('state')).toHaveText('Idle')
+  await expect(shown('point')).toBeHidden()
+  await expect(shown('done')).toBeHidden()
+  await page.keyboard.press('s')
+  await expect(page.getByTestId('tech')).not.toBeChecked()
+  await page.getByTestId('tech').check()
+  await expect(shown('point')).toBeVisible()
+})
+
 test('the waterfall never covers the panels above it', async ({ page }) => {
   for (const [width, height] of [[1366, 640], [1600, 760], [1500, 1000], [1920, 1080]]) {
     await page.setViewportSize({ width, height })

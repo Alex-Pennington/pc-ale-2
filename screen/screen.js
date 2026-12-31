@@ -612,9 +612,25 @@ ui.tuner.onkeydown = event => {
   button.click()
 }
 
+// The technician on the call card is this screen's own look, not a station setting: the choice is kept
+// in this browser (localStorage) and survives a restart only if the browser keeps its storage.
+const TECH_KEY = 'pcale-technician'
+const showTech = on => {
+  document.body.classList.toggle('plain', !on)
+  ui.tech.checked = on
+}
+let techOn = true
+try { techOn = localStorage.getItem(TECH_KEY) !== 'off' } catch { /* no storage: shown */ }
+showTech(techOn)
+ui.tech.onchange = () => {
+  showTech(ui.tech.checked)
+  try { localStorage.setItem(TECH_KEY, ui.tech.checked ? 'on' : 'off') } catch { /* this session only */ }
+}
+
 ui.settings.onclick = async () => {
-  ui.heading.textContent = 'Settings · Read only'
+  ui.heading.textContent = 'Settings · Station settings are read only'
   ui.ask.hidden = true
+  ui.techRow.hidden = false
   ui.details.textContent = 'Reading settings…'
   ui.info.showModal()
   try {
@@ -629,6 +645,7 @@ ui.help.onclick = () => {
   ui.heading.textContent = 'Help'
   ui.details.textContent = 'Use ↑ ↓ to select a contact. M opens message entry. Esc leaves it. Answer calls back on the heard channel. Decline dismisses this alert locally.\nT changes the call type: Individual, Group (Space marks contacts), AllCall or AnyCall (K edits the selective characters). P asks for an LQA poll and B for the best channel by LQA, on an individual call. W holds the scan on its window and releases it. U opens the tuner.\nIn the lineage of PC-ALE by Charles Brain, G4GUO, and Steve Hajducek, N2CKH.'
   ui.ask.hidden = false
+  ui.techRow.hidden = true
   ui.info.showModal()
   ui.question.focus()
 }

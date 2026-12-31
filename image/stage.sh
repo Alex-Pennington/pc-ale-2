@@ -18,6 +18,7 @@ cp -a image/profile/. "$profile/"
 root=$profile/root
 install -m755 build/host/pcale-host "$root/opt/pcale/"
 install -Dm644 -t "$root/opt/pcale/screen" screen/{index.html,screen.css,screen.js,core.js}
+install -Dm644 -t "$root/opt/pcale/screen/assets" screen/assets/*
 # image_profile.py removes the stock services before applying the overlay.
 units=usr/lib/systemd/system
 install -m644 -t "$root/$units" "$station"/image/mkosi.extra/"$units"/{gale-repair-captures,ale-engine,ale-scan,ale-lqa}.service

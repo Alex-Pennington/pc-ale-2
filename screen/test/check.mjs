@@ -11,6 +11,7 @@ function inspect(dir) {
       inspect(path)
       continue
     }
+    if (/\.(woff2|png)$/.test(entry.name)) continue // a font or a picture: not text, and it can ask for nothing
     const text = readFileSync(path, 'utf8')
     assert.doesNotMatch(text, /https?:\/\//i, path)
     for (const match of text.matchAll(/(?:[a-z][\w+.-]*:)?\/\/([^;\s'"<>\\`]+)/gi)) {

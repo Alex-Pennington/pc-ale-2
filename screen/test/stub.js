@@ -7,6 +7,12 @@ export async function start() {
     const path = req.url === '/' ? '/index.html' : req.url
     const type = { '/index.html': 'text/html', '/screen.js': 'text/javascript',
       '/screen.css': 'text/css', '/core.js': 'text/javascript' }[path]
+    // The look's fonts and pictures: only what is in assets/, by its file name.
+    const asset = /^\/assets\/[\w-]+\.(woff2|png)$/.exec(path)
+    if (asset) {
+      res.writeHead(200, { 'Content-Type': asset[1] === 'png' ? 'image/png' : 'font/woff2' })
+      return res.end(readFileSync('.' + path))
+    }
     if (!type) return res.writeHead(404).end()
     res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' })
     res.end(readFileSync('.' + path))
